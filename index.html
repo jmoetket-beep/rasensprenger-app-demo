@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Rasensprenger-Roboter – Simulation</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -696,8 +696,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);overflow:hidden}
-button{font:inherit;color:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 h1,h2,h3{margin:0;line-height:1.1}
 h2{font-size:18px;margin-bottom:6px}
 h3{font-size:15px;margin:14px 0 6px}
@@ -707,21 +707,22 @@ p{margin:0 0 6px}
 #shell{height:100dvh;display:flex;flex-direction:column}
 #app{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
 
-#top{background:var(--head);color:#fff;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px}
+#top{background:var(--head);color:#fff;padding:calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 12px) 6px calc(env(safe-area-inset-left) + 12px)}
 .row1{display:flex;align-items:center;justify-content:space-between;gap:8px}
-#top h1{font-size:19px;font-weight:750;letter-spacing:-.01em}
+#top h1{font-size:clamp(16px,4.6vw,19px);font-weight:750;letter-spacing:-.01em}
 .conn{font-size:13px;opacity:.85}
 .conn.ok::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#55e08a;margin-right:6px}
 .conn.bad{color:#ffb4b0}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
-.chip{font-size:13px;background:rgba(255,255,255,.12);border-radius:999px;padding:3px 9px;white-space:nowrap}
+.chips{display:flex;gap:6px;margin:6px -12px 0;padding:0 12px;overflow-x:auto;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;font-size:13px;background:rgba(255,255,255,.12);border-radius:999px;padding:3px 9px;white-space:nowrap}
 .chip b{font-weight:650}
 .chip.ok{background:rgba(85,224,138,.22)}
 .chip.warn{background:rgba(232,163,23,.35)}
 .chip.bad{background:var(--stop)}
 .chip.water{background:var(--water)}
 
-#mapwrap{position:relative;flex:1 1 44%;min-height:220px}
+#mapwrap{position:relative;flex:1 1 auto;min-height:150px}
 #map{position:absolute;inset:0;background:light-dark(#e7ede6,#1a2a22)}
 .mapbtn{position:absolute;z-index:500;right:10px;min-height:36px;padding:0 12px;border-radius:10px;border:0;
   background:var(--card);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.3);font-size:14px}
@@ -730,8 +731,8 @@ p{margin:0 0 6px}
 #follow[aria-pressed=true]{background:var(--water);color:#fff}
 #lanebadge{position:absolute;z-index:500;left:10px;bottom:10px;background:var(--card);border-radius:10px;padding:5px 10px;font-size:14px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 
-#controls{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr);gap:8px;padding:10px 12px 4px}
-.btn{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:650;font-size:16px;padding:0 12px;cursor:pointer}
+#controls{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr);gap:8px;padding:8px 12px 2px}
+.btn{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:650;font-size:16px;padding:0 12px;cursor:pointer}
 .btn:disabled{opacity:.45;cursor:default}
 .btn.go{background:var(--go);border-color:var(--go);color:#fff}
 .btn.pause{background:var(--warn);border-color:var(--warn);color:#1b1300}
@@ -740,23 +741,29 @@ p{margin:0 0 6px}
 .btn.wide{width:100%;margin-top:10px}
 .btn:focus-visible,.seg button:focus-visible,#tabs button:focus-visible{outline:3px solid var(--water);outline-offset:2px}
 
-#panels{flex:0 1 auto;max-height:46%;overflow-y:auto;padding:8px 12px 12px;overscroll-behavior:contain}
+#panels{flex:0 1 auto;max-height:52dvh;overflow-y:auto;padding:8px 12px 10px;overscroll-behavior:contain}
 .panel{display:block}
 .panel[hidden]{display:none}
 
 .drive{display:flex;gap:14px;align-items:center}
 .drivetext{flex:1}
-.joy{flex:none;width:150px;height:150px;border-radius:50%;position:relative;touch-action:none;user-select:none;-webkit-user-select:none;
+.joy{--joy:clamp(124px,min(44vw,27dvh),230px);flex:none;width:var(--joy);height:var(--joy);border-radius:50%;position:relative;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;
   background:radial-gradient(circle,light-dark(#e6efe9,#1c3328) 0 55%,light-dark(#d4e2d8,#20392d) 56%);border:2px solid var(--line)}
 .joy::before,.joy::after{content:"";position:absolute;background:var(--line)}
 .joy::before{left:50%;top:12px;bottom:12px;width:2px;margin-left:-1px}
 .joy::after{top:50%;left:12px;right:12px;height:2px;margin-top:-1px}
-.knob{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px 0 0 -31px;border-radius:50%;
-  background:var(--head);box-shadow:0 3px 8px rgba(0,0,0,.35);z-index:1;pointer-events:none}
-.joy.on .knob{background:var(--water)}
+.knob{position:absolute;left:50%;top:50%;width:42%;height:42%;transform:translate(0,0);translate:-50% -50%;border-radius:50%;
+  background:var(--head);box-shadow:0 3px 10px rgba(0,0,0,.35);z-index:1;pointer-events:none;transition:transform .15s ease-out}
+.joy.on .knob{background:var(--water);transition:none}
+.ring{position:absolute;inset:18%;border-radius:50%;border:2px dashed var(--line);pointer-events:none}
+.joy.on{border-color:var(--water);box-shadow:0 0 0 4px rgba(29,127,224,.2)}
+.readout{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin:2px 0 6px;font-size:15px}
+.readout b{font-size:17px}
+.readout span{font-variant-numeric:tabular-nums;color:var(--mute)}
 
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:6px 0 8px}
-.seg button{flex:1;min-height:40px;border:0;background:var(--card);font-size:14px;cursor:pointer}
+.seg button{flex:1;min-height:40px;padding:0 4px;border:0;background:var(--card);font-size:14px;cursor:pointer}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button[aria-pressed=true]{background:var(--head);color:#fff}
 .btnrow{display:flex;gap:8px;margin:10px 0}
@@ -795,7 +802,7 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
 .log li.warn{color:light-dark(#9a6600,#f0b94a)}
 
 #tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
-#tabs button{min-height:52px;border:0;background:transparent;font-size:14px;font-weight:600;color:var(--mute);cursor:pointer}
+#tabs button{min-height:50px;border:0;background:transparent;font-size:14px;font-weight:600;color:var(--mute);cursor:pointer}
 #tabs button[aria-current=page]{color:var(--ink);box-shadow:inset 0 3px 0 var(--go)}
 
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:calc(100% - 32px);background:#222;color:#fff;
@@ -810,7 +817,7 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
 .lanenum{background:none;border:0;box-shadow:none;color:#fff;font-size:11px;font-weight:700;text-shadow:0 0 3px #000}
 
 /* Simulation */
-#simbar{background:#08251b;color:#d6efe2;padding:6px 10px;font-size:14px;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+#simbar{background:#08251b;color:#d6efe2;padding:calc(env(safe-area-inset-top) + 5px) 10px 5px;font-size:13px;display:flex;gap:6px;align-items:center;white-space:nowrap}
 #simbar .sp button{padding:0 7px}
 #simbar[hidden]{display:none}
 #simbar strong{color:#fff}
@@ -822,12 +829,49 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
 #simbar .menu{position:absolute;z-index:3000;top:40px;right:0;background:#123a2c;border:1px solid #2f5e4a;border-radius:10px;padding:6px;display:grid;gap:4px;width:220px}
 #simbar .menu button{text-align:left;min-height:40px}
 
-@media (min-width:900px){
+@media (min-width:900px) and (min-height:700px){
   body.sim{background:#071a13}
   body.sim #shell{align-items:center;justify-content:center;gap:10px;padding:16px}
   body.sim #simbar{width:min(430px,100%);border-radius:14px}
   body.sim #app{flex:none;width:min(430px,100%);height:min(860px,calc(100dvh - 90px));border-radius:28px;overflow:hidden;border:8px solid #1b2b24;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 }
+/* Simulationsleiste über der App: dann braucht der App-Kopf keinen Abstand für die Notch */
+body.sim #top{padding-top:6px}
+#simbar .sp{flex:none}
+#simbar strong{display:none}
+@media (min-width:420px){#simbar strong{display:inline}}
+
+/* kleine Handys */
+@media (max-width:360px){
+  .btn{font-size:15px;padding:0 6px}
+  .chip{font-size:12px;padding:3px 7px}
+  #tabs button{font-size:13px}
+  .drive{gap:10px}
+}
+@media (max-height:640px){
+  #controls .btn{min-height:42px}
+  #tabs button{min-height:44px}
+  .drivetext .small{display:none}
+  #panels h2{display:none}
+}
+
+/* Querformat: Karte links, Bedienung rechts */
+@media (orientation:landscape) and (max-height:540px){
+  #app{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,42%);grid-template-rows:auto minmax(0,1fr) auto auto;
+    grid-template-areas:"top top" "map panels" "map controls" "map tabs"}
+  #top{grid-area:top;display:flex;align-items:center;gap:12px;padding-block:4px}
+  .row1{flex:none}.conn{display:none}
+  .chips{margin:0;flex:1}
+  #mapwrap{grid-area:map;min-height:0}
+  #panels{grid-area:panels;max-height:none}
+  #controls{grid-area:controls;padding-bottom:6px}
+  #tabs{grid-area:tabs}
+  .joy{--joy:clamp(110px,36dvh,190px)}
+  .seg button{font-size:13px}
+  .readout{flex-direction:column;gap:0}
+  .drivetext .small{display:none}
+}
+
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -865,11 +909,11 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
     <main id="panels">
       <section class="panel" id="p-drive">
         <div class="drive">
-          <div class="joy" id="joy1"><div class="knob"></div></div>
+          <div class="joy" id="joy1"><div class="ring"></div><div class="knob"></div></div>
           <div class="drivetext">
-            <h2>Manuell fahren</h2>
-            <p>Joystick halten und ziehen. Loslassen hält den Roboter sofort an.</p>
-            <p class="small" id="drive-info">Geschwindigkeit 0,00 m/s</p>
+            <div class="seg speedseg" role="group" aria-label="Tempo"></div>
+            <p class="readout"><b class="dr-dir">Steht</b><span class="dr-v">0,00 m/s</span></p>
+            <p class="small">Halten und ziehen, Loslassen stoppt sofort. Rückwärts lenkt wie beim Auto.</p>
           </div>
         </div>
       </section>
@@ -882,8 +926,10 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
           <button data-k="park" aria-pressed="false">Parkplatz</button>
         </div>
         <div class="drive">
-          <div class="joy" id="joy2"><div class="knob"></div></div>
+          <div class="joy" id="joy2"><div class="ring"></div><div class="knob"></div></div>
           <div class="drivetext">
+            <div class="seg speedseg" role="group" aria-label="Tempo"></div>
+            <p class="readout"><b class="dr-dir">Steht</b><span class="dr-v">0,00 m/s</span></p>
             <p class="small" id="rec-info">Zum Rand fahren, dann Aufnahme starten.</p>
           </div>
         </div>
@@ -1672,7 +1718,7 @@ function onState(s) {
   if (s.lane) lb.textContent = `Bahn ${s.lane.i} von ${s.lane.n}`;
 
   renderControls(); renderRec(); renderStatus();
-  $('#drive-info').textContent = `Geschwindigkeit ${fmt(s.speed, 2)} m/s · ${MODE[s.mode]}`;
+  renderDrive();
   if (s.next_run && !scheduleDirty) $('#sc-next').textContent = 'Nächster Start: ' + dayTime(s.next_run);
   if (!s.next_run && !scheduleDirty) $('#sc-next').textContent = 'Kein automatischer Start geplant.';
   if (s.sim) renderSimbar();
@@ -1705,44 +1751,93 @@ $('#b-estop').addEventListener('pointerdown', e => { e.preventDefault(); call('P
 $('#b-estop').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') call('POST', '/api/cmd', { cmd: 'estop' }); });
 
 // ---------- Joystick ----------
+// Tempo-Stufen: Anteil der Höchstgeschwindigkeit (vorwärts / drehen)
+const SPEEDS = [
+  { name: 'Fein', v: 0.3, w: 0.45 },
+  { name: 'Normal', v: 0.6, w: 0.7 },
+  { name: 'Schnell', v: 1, w: 1 },
+];
+let speedIdx = 0;
+try { speedIdx = Math.min(2, +localStorage.getItem('sprenger-speed') || 0); } catch (_) { /* egal */ }
+function renderSpeeds() {
+  document.querySelectorAll('.speedseg').forEach(seg => {
+    seg.innerHTML = SPEEDS.map((sp, i) => `<button data-i="${i}" aria-pressed="${i === speedIdx}">${sp.name}</button>`).join('');
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.speedseg button'); if (!b) return;
+  speedIdx = +b.dataset.i;
+  try { localStorage.setItem('sprenger-speed', speedIdx); } catch (_) { /* egal */ }
+  renderSpeeds();
+});
+renderSpeeds();
+
+let joyCmd = { x: 0, y: 0 };
+// Feinfühlig um die Mitte, volle Kraft am Rand
+const expo = v => Math.sign(v) * Math.abs(v) ** 1.7;
+
 function joystick(el) {
   const knob = el.querySelector('.knob');
-  let id = null, x = 0, y = 0, timer = null;
-  const sendNow = () => api.send({ type: 'joy', x: +x.toFixed(2), y: +y.toFixed(2) });
+  let id = null, rx = 0, ry = 0, timer = null;
+  const cmd = () => {
+    const sp = SPEEDS[speedIdx];
+    let x = expo(rx) * sp.w, y = expo(ry) * sp.v;
+    if (ry < -0.1) x = -x; // rückwärts: lenkt wie beim Auto
+    return { x: +x.toFixed(3), y: +y.toFixed(3) };
+  };
+  const sendNow = () => { joyCmd = cmd(); api.send({ type: 'joy', ...joyCmd }); renderDrive(); };
   const move = e => {
-    const r = el.getBoundingClientRect(), R = r.width / 2 - 20;
+    const r = el.getBoundingClientRect(), R = (r.width - knob.offsetWidth) / 2 - 2;
     let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
     const d = Math.hypot(dx, dy);
     if (d > R) { dx *= R / d; dy *= R / d; }
     knob.style.transform = `translate(${dx}px,${dy}px)`;
-    x = dx / R; y = -dy / R;
-    if (Math.abs(x) < 0.08) x = 0;
-    if (Math.abs(y) < 0.08) y = 0;
+    rx = dx / R; ry = -dy / R;
+    // Totzone und Einrasten auf geradeaus bzw. auf der Stelle drehen
+    if (Math.abs(rx) < 0.12) rx = 0;
+    if (Math.abs(ry) < 0.12) ry = 0;
+    if (Math.abs(rx) < 0.25 && Math.abs(ry) > 0.6) rx = 0;
   };
   const end = () => {
     if (id === null) return;
-    id = null; x = y = 0;
+    id = null; rx = ry = 0;
     knob.style.transform = '';
     el.classList.remove('on');
     clearInterval(timer);
     sendNow(); sendNow();
   };
   el.addEventListener('pointerdown', e => {
+    e.preventDefault();
     if (id !== null) return;
     if (state && ['running', 'returning', 'estop', 'error'].includes(state.mode)) {
-      toast(state.mode === 'estop' || state.mode === 'error' ? 'Erst freigeben.' : 'Erst pausieren oder anhalten.');
+      toast(state.mode === 'estop' || state.mode === 'error' ? 'Erst freigeben.' : 'Erst pausieren.');
       return;
     }
     id = e.pointerId; el.setPointerCapture(id); el.classList.add('on');
+    if (navigator.vibrate) try { navigator.vibrate(10); } catch (_) { /* egal */ }
+    if (!follow) $('#follow').click(); // beim Fahren mitziehen
     move(e); sendNow();
-    timer = setInterval(sendNow, 100); // Watchdog auf dem Pi: 0,5 s
+    timer = setInterval(sendNow, 80); // Watchdog auf dem Pi: 0,5 s
   });
-  el.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === id) { e.preventDefault(); move(e); } });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.addEventListener(t, e => { if (e.pointerId === id) end(); }));
+  el.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('blur', end);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
 }
 joystick($('#joy1'));
 joystick($('#joy2'));
+
+function renderDrive() {
+  const { x, y } = joyCmd;
+  let dir = 'Steht';
+  if (y > 0) dir = x > 0.05 ? 'Vor, rechts' : x < -0.05 ? 'Vor, links' : 'Vorwärts';
+  else if (y < 0) dir = x > 0.05 ? 'Zurück, links' : x < -0.05 ? 'Zurück, rechts' : 'Rückwärts';
+  else if (x) dir = x > 0 ? 'Dreht rechts' : 'Dreht links';
+  const v = state ? fmt(state.speed, 2) + ' m/s' : '';
+  document.querySelectorAll('.dr-dir').forEach(el => el.textContent = dir);
+  document.querySelectorAll('.dr-v').forEach(el => el.textContent = v);
+}
 
 // ---------- Reiter ----------
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
