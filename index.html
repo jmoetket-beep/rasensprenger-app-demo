@@ -745,23 +745,19 @@ p{margin:0 0 6px}
 .panel{display:block}
 .panel[hidden]{display:none}
 
-.drive{display:flex;gap:14px;align-items:center}
-.drivetext{flex:1}
-.joy{--joy:clamp(124px,min(44vw,27dvh),230px);flex:none;width:var(--joy);height:var(--joy);border-radius:50%;position:relative;
-  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;
-  background:radial-gradient(circle,light-dark(#e6efe9,#1c3328) 0 55%,light-dark(#d4e2d8,#20392d) 56%);border:2px solid var(--line)}
-.joy::before,.joy::after{content:"";position:absolute;background:var(--line)}
-.joy::before{left:50%;top:12px;bottom:12px;width:2px;margin-left:-1px}
-.joy::after{top:50%;left:12px;right:12px;height:2px;margin-top:-1px}
-.knob{position:absolute;left:50%;top:50%;width:42%;height:42%;transform:translate(0,0);translate:-50% -50%;border-radius:50%;
-  background:var(--head);box-shadow:0 3px 10px rgba(0,0,0,.35);z-index:1;pointer-events:none;transition:transform .15s ease-out}
-.joy.on .knob{background:var(--water);transition:none}
-.ring{position:absolute;inset:18%;border-radius:50%;border:2px dashed var(--line);pointer-events:none}
-.joy.on{border-color:var(--water);box-shadow:0 0 0 4px rgba(29,127,224,.2)}
-.readout{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin:2px 0 6px;font-size:15px}
-.readout b{font-size:17px}
+.pad{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;margin:6px 0 8px}
+.steer{display:flex;gap:8px}
+.throttle{display:flex;flex-direction:column;gap:8px}
+.arrow{--a:clamp(58px,min(20vw,12.5dvh),86px);width:var(--a);height:var(--a);border-radius:18px;border:0;padding:0;cursor:pointer;
+  background:var(--head);color:#fff;display:grid;place-items:center;touch-action:none;-webkit-touch-callout:none;
+  box-shadow:0 4px 0 #061d15;transition:transform .05s}
+.arrow svg{width:52%;height:52%;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.arrow.on{background:var(--water);transform:translateY(3px);box-shadow:0 1px 0 #0b4f93}
+.arrow:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.readout{display:flex;flex-direction:column;align-items:center;text-align:center;margin:0;font-size:15px}
+.readout b{font-size:clamp(15px,4.4vw,18px);line-height:1.15}
 .readout span{font-variant-numeric:tabular-nums;color:var(--mute)}
-
+.hint{margin-top:6px}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:6px 0 8px}
 .seg button{flex:1;min-height:40px;padding:0 4px;border:0;background:var(--card);font-size:14px;cursor:pointer}
 .seg button+button{border-left:1px solid var(--line)}
@@ -846,12 +842,11 @@ body.sim #top{padding-top:6px}
   .btn{font-size:15px;padding:0 6px}
   .chip{font-size:12px;padding:3px 7px}
   #tabs button{font-size:13px}
-  .drive{gap:10px}
 }
 @media (max-height:640px){
   #controls .btn{min-height:42px}
   #tabs button{min-height:44px}
-  .drivetext .small{display:none}
+  .hint{display:none}
   #panels h2{display:none}
 }
 
@@ -866,10 +861,9 @@ body.sim #top{padding-top:6px}
   #panels{grid-area:panels;max-height:none}
   #controls{grid-area:controls;padding-bottom:6px}
   #tabs{grid-area:tabs}
-  .joy{--joy:clamp(110px,36dvh,190px)}
-  .seg button{font-size:13px}
-  .readout{flex-direction:column;gap:0}
-  .drivetext .small{display:none}
+  .arrow{--a:clamp(50px,15dvh,72px)}
+  .seg button{font-size:13px;min-height:34px}
+  .hint{display:none}
 }
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -908,14 +902,19 @@ body.sim #top{padding-top:6px}
 
     <main id="panels">
       <section class="panel" id="p-drive">
-        <div class="drive">
-          <div class="joy" id="joy1"><div class="ring"></div><div class="knob"></div></div>
-          <div class="drivetext">
-            <div class="seg speedseg" role="group" aria-label="Tempo"></div>
-            <p class="readout"><b class="dr-dir">Steht</b><span class="dr-v">0,00 m/s</span></p>
-            <p class="small">Halten und ziehen, Loslassen stoppt sofort. Rückwärts lenkt wie beim Auto.</p>
+        <div class="pad">
+          <div class="steer" role="group" aria-label="Lenken">
+            <button class="arrow" data-k="left" aria-label="Links lenken"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+            <button class="arrow" data-k="right" aria-label="Rechts lenken"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
+          </div>
+          <p class="readout"><b class="dr-dir">Steht</b><span class="dr-v">0,00 m/s</span></p>
+          <div class="throttle" role="group" aria-label="Vor und zurück">
+            <button class="arrow" data-k="up" aria-label="Vorwärts"><svg viewBox="0 0 24 24"><path d="m4 15 8-8 8 8"/></svg></button>
+            <button class="arrow" data-k="down" aria-label="Rückwärts"><svg viewBox="0 0 24 24"><path d="m4 9 8 8 8-8"/></svg></button>
           </div>
         </div>
+        <div class="seg speedseg" role="group" aria-label="Tempo"></div>
+        <p class="small hint">Links lenken, rechts Gas. Loslassen stoppt sofort, rückwärts lenkt wie beim Auto. Am PC gehen auch die Pfeiltasten.</p>
       </section>
 
       <section class="panel" id="p-rec" hidden>
@@ -925,14 +924,19 @@ body.sim #top{padding-top:6px}
           <button data-k="zone" aria-pressed="false">Sperrzone</button>
           <button data-k="park" aria-pressed="false">Parkplatz</button>
         </div>
-        <div class="drive">
-          <div class="joy" id="joy2"><div class="ring"></div><div class="knob"></div></div>
-          <div class="drivetext">
-            <div class="seg speedseg" role="group" aria-label="Tempo"></div>
-            <p class="readout"><b class="dr-dir">Steht</b><span class="dr-v">0,00 m/s</span></p>
-            <p class="small" id="rec-info">Zum Rand fahren, dann Aufnahme starten.</p>
+        <p class="small" id="rec-info">Zum Rand fahren, dann Aufnahme starten.</p>
+        <div class="pad">
+          <div class="steer" role="group" aria-label="Lenken">
+            <button class="arrow" data-k="left" aria-label="Links lenken"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+            <button class="arrow" data-k="right" aria-label="Rechts lenken"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
+          </div>
+          <p class="readout"><b class="dr-dir">Steht</b><span class="dr-v">0,00 m/s</span></p>
+          <div class="throttle" role="group" aria-label="Vor und zurück">
+            <button class="arrow" data-k="up" aria-label="Vorwärts"><svg viewBox="0 0 24 24"><path d="m4 15 8-8 8 8"/></svg></button>
+            <button class="arrow" data-k="down" aria-label="Rückwärts"><svg viewBox="0 0 24 24"><path d="m4 9 8 8 8-8"/></svg></button>
           </div>
         </div>
+        <div class="seg speedseg" role="group" aria-label="Tempo"></div>
         <div class="btnrow" id="rec-btns"></div>
         <details class="box">
           <summary>Sperrzonen und Bahnen</summary>
@@ -940,8 +944,10 @@ body.sim #top{padding-top:6px}
           <div class="form2">
             <label>Bahnabstand (Wurfweite) <span><input id="s-spacing" type="number" step="0.5" min="0.5" max="15" inputmode="decimal"> m</span></label>
             <label>Randabstand <span><input id="s-margin" type="number" step="0.1" min="0" max="3" inputmode="decimal"> m</span></label>
+            <label>Schlauch auf der Trommel <span><input id="s-hose" type="number" step="5" min="5" max="500" inputmode="decimal"> m</span></label>
           </div>
-          <button class="btn small" id="s-save">Bahnen neu berechnen</button>
+          <p class="small" id="s-need"></p>
+          <button class="btn small" id="s-save">Speichern und Bahnen berechnen</button>
         </details>
       </section>
 
@@ -1075,6 +1081,36 @@ body.sim #top{padding-top:6px}
   const pathLen = pts => pts.slice(1).reduce((s, p, i) => s + dist(pts[i], p), 0);
   const obstaclesFor = (zones, margin) => zones.map(z => ({ test: grow(z, margin), ring: grow(z, margin + 0.15) }));
 
+  // ---------- Schlauch ----------
+  // Der Schlauch hängt am Wasseranschluss (Parkposition) und wird von der Trommel auf dem
+  // Roboter hinter ihm auf dem gefahrenen Weg abgelegt. Fährt der Roboter auf dem Schlauch
+  // zurück, rollt die Trommel ihn wieder auf. trail = Knickpunkte des liegenden Schlauchs.
+  function hoseStep(trail, p) {
+    const n = trail.length;
+    if (n >= 2) {
+      const a = trail[n - 2], b = trail[n - 1];
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+      if (len > 1e-3) {
+        const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (len * len);
+        const q = [a[0] + dx * Math.max(0, t), a[1] + dy * Math.max(0, t)];
+        if (t < 1 - 0.05 / len && dist(p, q) < 0.45) { // zurück auf dem Schlauch: aufrollen
+          if (t <= 0.02 || dist(p, a) < 0.3) trail.pop(); else trail[n - 1] = q;
+          return;
+        }
+      }
+    }
+    const last = trail[trail.length - 1];
+    if (dist(last, p) < 0.3) return;
+    if (trail.length >= 2) {
+      const a = trail[trail.length - 2];
+      const turn = wrap(Math.atan2(p[1] - last[1], p[0] - last[0]) - Math.atan2(last[1] - a[1], last[0] - a[0]));
+      if (Math.abs(turn) < 0.07) { trail[trail.length - 1] = p.slice(); return; } // gerade weiter
+    }
+    trail.push(p.slice());
+  }
+
+  const hoseLen = (trail, p) => pathLen(trail) + dist(trail[trail.length - 1], p);
+
   /**
    * Bahnen berechnen (Boustrophedon): parallele Linien entlang der längsten
    * Kante, Sperrzonen werden ausgespart, Randabstand an beiden Enden.
@@ -1166,7 +1202,7 @@ body.sim #top{padding-top:6px}
         area: DEMO.area.slice(),
         zones: DEMO.zones.map((z, i) => ({ id: 'z' + (i + 1), name: z.name, pts: z.pts })),
         park: DEMO.park.slice(),
-        settings: { spacing: 3, margin: 0.6 },
+        settings: { spacing: 3, margin: 0.6, hose: 150 },
       };
       this.nextZone = 2;
       this.replan();
@@ -1180,7 +1216,7 @@ body.sim #top{padding-top:6px}
       this.joy = { x: 0, y: 0, t: -1e9 };
       this.batt = 86;
       this.rtk = 'fixed'; this.rtkDisturb = 0;
-      this.hoseMax = 40; this.hoseOut = 0.5; this.hoseStuck = false; this.tension = 0.1;
+      this.trail = [this.map.park.slice()]; this.hoseOut = 0; this.hoseGrowing = false; this.hoseStuck = false; this.tension = 0.1;
       this.rec = null;
       this.errors = [];
       this.lastRun = null;
@@ -1208,6 +1244,7 @@ body.sim #top{padding-top:6px}
         const s = this.map.settings;
         if (body.spacing != null) s.spacing = Math.max(0.5, Math.min(15, +body.spacing));
         if (body.margin != null) s.margin = Math.max(0, Math.min(3, +body.margin));
+        if (body.hose != null) s.hose = Math.max(5, Math.min(500, +body.hose));
         this.replan(); return this.mapChanged();
       }
       if (method === 'DELETE' && path.startsWith('/api/zones/')) {
@@ -1281,19 +1318,30 @@ body.sim #top{padding-top:6px}
     startMission(fail, bySchedule) {
       const why = this.cannotStart();
       if (why) { if (fail) fail(409, why); this.log('warn', 'Zeitplan-Start abgebrochen: ' + why); return; }
-      const lanes = this.lanes;
-      const path = [];
-      let cur = this.p;
-      lanes.forEach((l, i) => {
-        this.transit(cur, l[0]).forEach(t => path.push({ ...t, lane: i }));
-        path.push({ a: l[0], b: l[1], spray: true, lane: i });
-        cur = l[1];
-      });
+      const path = this.missionPath(this.p);
       this.path = path; this.seg = 0; this.mode = 'running';
+      const lanes = this.lanes;
       this.laneSpeeds = lanes.map(l => Math.min(0.6, dist(l[0], l[1]) / (this.schedule.lane_min * 60)));
       this.lastRun = this.clock;
       this.log('info', (bySchedule ? 'Zeitplan: ' : '') + `Sprengen gestartet, ${lanes.length} Bahnen.`);
       return { ok: true };
+    }
+
+    missionPath(from) {
+      const path = [];
+      let cur = from;
+      this.lanes.forEach((l, i) => {
+        this.transit(cur, l[0]).forEach(t => path.push({ ...t, lane: i }));
+        path.push({ a: l[0], b: l[1], spray: true, lane: i });
+        cur = l[1];
+      });
+      return path;
+    }
+
+    // Schlauchlänge, die eine Mission ab der Parkposition braucht (Schlauch liegt auf dem ganzen Weg)
+    hoseNeeded() {
+      if (!this.map.park || !this.lanes.length) return 0;
+      return this.missionPath(this.map.park).reduce((s, g) => s + dist(g.a, g.b), 0);
     }
 
     cannotStart() {
@@ -1301,6 +1349,8 @@ body.sim #top{padding-top:6px}
       if (!this.map.park) return 'Keine Parkposition gespeichert.';
       if (!this.lanes.length) return 'Keine Bahnen berechnet.';
       if (this.rtk !== 'fixed') return 'Kein RTK-Fix.';
+      const need = hoseLen(this.trail, this.p) + this.missionPath(this.p).reduce((s, g) => s + dist(g.a, g.b), 0);
+      if (need > this.map.settings.hose) return `Schlauch zu kurz: Route braucht ${Math.ceil(need)} m, Trommel hat ${this.map.settings.hose} m.`;
       if (this.batt < 20) return 'Akku unter 20 %.';
       return null;
     }
@@ -1310,8 +1360,12 @@ body.sim #top{padding-top:6px}
       return pts.slice(1).map((p, i) => ({ a: pts[i], b: p, spray: false }));
     }
 
+    // Zurück immer auf dem liegenden Schlauch, dabei rollt die Trommel ihn auf.
     goHome(msg) {
-      this.path = this.transit(this.p, this.map.park).map(t => ({ ...t, lane: -1, home: true }));
+      const pts = [this.p, ...this.trail.slice().reverse()];
+      this.path = pts.slice(1).map((b, i) => ({ a: pts[i], b, spray: false, lane: -1, home: true }))
+        .filter(g => dist(g.a, g.b) > 0.05);
+      if (!this.path.length) this.path = [{ a: this.p, b: this.map.park, spray: false, lane: -1, home: true }];
       this.seg = 0; this.mode = 'returning'; this.pausedFrom = null;
       if (msg) this.log('info', msg);
     }
@@ -1322,7 +1376,7 @@ body.sim #top{padding-top:6px}
         if (!['area', 'zone', 'park'].includes(kind)) fail(400, 'Art fehlt');
         if (kind === 'park') {
           if (this.rtk !== 'fixed') fail(409, 'Kein RTK-Fix.');
-          this.map.park = this.p.slice(); this.replan();
+          this.map.park = this.p.slice(); this.trail = [this.p.slice()]; this.replan();
           this.log('info', 'Parkposition gespeichert.');
           return this.mapChanged();
         }
@@ -1358,6 +1412,7 @@ body.sim #top{padding-top:6px}
         zones: m.zones.map(z => ({ id: z.id, name: z.name, pts: z.pts.map(ll) })),
         park: m.park ? ll(m.park) : null,
         lanes: this.lanes.map(l => l.map(ll)),
+        hose_needed: Math.ceil(this.hoseNeeded()),
         settings: { ...m.settings },
       };
     }
@@ -1427,10 +1482,12 @@ body.sim #top{padding-top:6px}
       // Akku
       this.batt = Math.max(0, this.batt - dt * (0.0015 + Math.abs(this.v) * 0.012 + (this.valveOpen() ? 0.002 : 0)));
 
-      // Schlauch
-      const park = this.map.park || this.p;
-      this.hoseOut = Math.min(this.hoseMax, dist(park, this.p) * 1.15 + 0.5);
-      const target = this.hoseStuck && Math.abs(this.v) > 0.02 ? 1 : 0.1 + 0.5 * this.hoseOut / this.hoseMax;
+      // Schlauch ablegen oder aufrollen
+      hoseStep(this.trail, this.p);
+      const prevOut = this.hoseOut;
+      this.hoseOut = hoseLen(this.trail, this.p);
+      this.hoseGrowing = this.hoseOut > prevOut + 1e-6;
+      const target = this.hoseStuck && Math.abs(this.v) > 0.02 ? 1 : 0.1 + 0.3 * this.hoseOut / this.map.settings.hose;
       this.tension += (target - this.tension) * Math.min(1, dt * (this.hoseStuck ? 0.6 : 2));
 
       // Aufnahme beim Einmessen
@@ -1472,6 +1529,11 @@ body.sim #top{padding-top:6px}
 
     safety() {
       const m = this.mode;
+      if (this.hoseOut > this.map.settings.hose && this.hoseGrowing && !['estop', 'error'].includes(m)) {
+        this.mode = 'error'; this.v = this.w = 0; this.rec = this.rec && { ...this.rec, active: false };
+        this.log('error', 'Schlauch ganz abgerollt: angehalten.');
+        return;
+      }
       if (m !== 'running' && m !== 'returning') return;
       const err = msg => { this.mode = 'error'; this.v = this.w = 0; this.log('error', msg); };
       if (this.rtk !== 'fixed') return err('RTK-Fix verloren: angehalten, Ventil zu.');
@@ -1501,7 +1563,8 @@ body.sim #top{padding-top:6px}
         battery: { pct: Math.round(this.batt), volt: +(30 + 12 * this.batt / 100).toFixed(1) },
         rtk: this.rtk,
         sats: this.rtk === 'fixed' ? 24 : this.rtk === 'float' ? 17 : 6,
-        hose: { out: +this.hoseOut.toFixed(1), max: this.hoseMax, tension: +this.tension.toFixed(2) },
+        hose: { out: +this.hoseOut.toFixed(1), max: this.map.settings.hose, tension: +this.tension.toFixed(2),
+          pts: [...this.trail, this.p].map(this.frame.toLL) },
         valve: this.valveOpen(),
         lane: laneIdx == null ? null : { i: laneIdx + 1, n: sprayLanes },
         rec: this.rec ? { kind: this.rec.kind, active: this.rec.active, n: this.rec.pts.length, pts: this.rec.pts.map(this.frame.toLL) } : null,
@@ -1699,7 +1762,7 @@ function onState(s) {
   const svg = robot.getElement() && robot.getElement().querySelector('svg');
   if (svg) svg.style.transform = `rotate(${s.pos.heading}deg)`;
   if (follow) map.panTo(ll, { animate: false });
-  if (mapData && mapData.park) layers.hose.setLatLngs([mapData.park, ll]);
+  layers.hose.setLatLngs(s.hose.pts || []).bringToFront();
 
   // Sprühkreis und nasse Spur
   if (s.valve) {
@@ -1750,7 +1813,7 @@ bHome.onclick = () => call('POST', '/api/cmd', { cmd: 'home' });
 $('#b-estop').addEventListener('pointerdown', e => { e.preventDefault(); call('POST', '/api/cmd', { cmd: 'estop' }); });
 $('#b-estop').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') call('POST', '/api/cmd', { cmd: 'estop' }); });
 
-// ---------- Joystick ----------
+// ---------- Manuell fahren ----------
 // Tempo-Stufen: Anteil der Höchstgeschwindigkeit (vorwärts / drehen)
 const SPEEDS = [
   { name: 'Fein', v: 0.3, w: 0.45 },
@@ -1773,60 +1836,60 @@ document.addEventListener('click', e => {
 renderSpeeds();
 
 let joyCmd = { x: 0, y: 0 };
-// Feinfühlig um die Mitte, volle Kraft am Rand
-const expo = v => Math.sign(v) * Math.abs(v) ** 1.7;
 
-function joystick(el) {
-  const knob = el.querySelector('.knob');
-  let id = null, rx = 0, ry = 0, timer = null;
-  const cmd = () => {
-    const sp = SPEEDS[speedIdx];
-    let x = expo(rx) * sp.w, y = expo(ry) * sp.v;
-    if (ry < -0.1) x = -x; // rückwärts: lenkt wie beim Auto
-    return { x: +x.toFixed(3), y: +y.toFixed(3) };
-  };
-  const sendNow = () => { joyCmd = cmd(); api.send({ type: 'joy', ...joyCmd }); renderDrive(); };
-  const move = e => {
-    const r = el.getBoundingClientRect(), R = (r.width - knob.offsetWidth) / 2 - 2;
-    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-    const d = Math.hypot(dx, dy);
-    if (d > R) { dx *= R / d; dy *= R / d; }
-    knob.style.transform = `translate(${dx}px,${dy}px)`;
-    rx = dx / R; ry = -dy / R;
-    // Totzone und Einrasten auf geradeaus bzw. auf der Stelle drehen
-    if (Math.abs(rx) < 0.12) rx = 0;
-    if (Math.abs(ry) < 0.12) ry = 0;
-    if (Math.abs(rx) < 0.25 && Math.abs(ry) > 0.6) rx = 0;
-  };
-  const end = () => {
-    if (id === null) return;
-    id = null; rx = ry = 0;
-    knob.style.transform = '';
-    el.classList.remove('on');
-    clearInterval(timer);
-    sendNow(); sendNow();
-  };
-  el.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    if (id !== null) return;
-    if (state && ['running', 'returning', 'estop', 'error'].includes(state.mode)) {
-      toast(state.mode === 'estop' || state.mode === 'error' ? 'Erst freigeben.' : 'Erst pausieren.');
-      return;
-    }
-    id = e.pointerId; el.setPointerCapture(id); el.classList.add('on');
-    if (navigator.vibrate) try { navigator.vibrate(10); } catch (_) { /* egal */ }
-    if (!follow) $('#follow').click(); // beim Fahren mitziehen
-    move(e); sendNow();
-    timer = setInterval(sendNow, 80); // Watchdog auf dem Pi: 0,5 s
-  });
-  el.addEventListener('pointermove', e => { if (e.pointerId === id) { e.preventDefault(); move(e); } });
-  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.addEventListener(t, e => { if (e.pointerId === id) end(); }));
-  el.addEventListener('contextmenu', e => e.preventDefault());
-  window.addEventListener('blur', end);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
+// Pfeiltasten: links lenken, rechts vor/zurück. Mehrere Finger gleichzeitig gehen.
+const held = { left: false, right: false, up: false, down: false };
+let driveTimer = null;
+function driveCmd() {
+  const sp = SPEEDS[speedIdx];
+  const y = ((held.up ? 1 : 0) - (held.down ? 1 : 0)) * sp.v;
+  let x = ((held.right ? 1 : 0) - (held.left ? 1 : 0)) * (y ? sp.w * 0.6 : sp.w);
+  if (y < 0) x = -x; // rückwärts: lenkt wie beim Auto
+  return { x: +x.toFixed(3), y: +y.toFixed(3) };
 }
-joystick($('#joy1'));
-joystick($('#joy2'));
+function sendDrive() { joyCmd = driveCmd(); api.send({ type: 'joy', ...joyCmd }); renderDrive(); }
+function setKey(k, on) {
+  if (held[k] === on) return;
+  if (on && state && ['running', 'returning', 'estop', 'error'].includes(state.mode)) {
+    toast(state.mode === 'estop' || state.mode === 'error' ? 'Erst freigeben.' : 'Erst pausieren.');
+    return;
+  }
+  held[k] = on;
+  document.querySelectorAll(`.arrow[data-k="${k}"]`).forEach(b => b.classList.toggle('on', on));
+  const any = Object.values(held).some(Boolean);
+  if (any && !driveTimer) {
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) { /* egal */ }
+    if (!follow) $('#follow').click(); // beim Fahren mitziehen
+    driveTimer = setInterval(sendDrive, 80); // Watchdog auf dem Pi: 0,5 s
+  }
+  sendDrive();
+  if (!any) { clearInterval(driveTimer); driveTimer = null; sendDrive(); }
+}
+function releaseAll() { Object.keys(held).forEach(k => setKey(k, false)); }
+document.querySelectorAll('.arrow').forEach(btn => {
+  const k = btn.dataset.k;
+  let pid = null;
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    pid = e.pointerId;
+    try { btn.setPointerCapture(pid); } catch (_) { /* egal */ }
+    setKey(k, true);
+  });
+  const up = e => { if (e.pointerId === pid) { pid = null; setKey(k, false); } };
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => btn.addEventListener(t, up));
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+});
+const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' };
+const padVisible = () => !$('#p-drive').hidden || !$('#p-rec').hidden;
+document.addEventListener('keydown', e => {
+  const k = KEYS[e.key];
+  if (!k || e.target.closest('input') || !padVisible()) return;
+  e.preventDefault();
+  setKey(k, true);
+});
+document.addEventListener('keyup', e => { const k = KEYS[e.key]; if (k) setKey(k, false); });
+window.addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
 function renderDrive() {
   const { x, y } = joyCmd;
@@ -1915,8 +1978,12 @@ function renderSettings() {
   if (document.activeElement && document.activeElement.closest('.form2')) return;
   $('#s-spacing').value = mapData.settings.spacing;
   $('#s-margin').value = mapData.settings.margin;
+  $('#s-hose').value = mapData.settings.hose;
+  const need = mapData.hose_needed || 0;
+  $('#s-need').textContent = `${mapData.lanes.length} Bahnen. Der Schlauch liegt hinter dem Roboter auf dem ganzen Weg: `
+    + `diese Route braucht ${need} m` + (need > mapData.settings.hose ? ', mehr als auf der Trommel ist.' : '.');
 }
-$('#s-save').onclick = () => call('PUT', '/api/settings', { spacing: +$('#s-spacing').value, margin: +$('#s-margin').value })
+$('#s-save').onclick = () => call('PUT', '/api/settings', { spacing: +$('#s-spacing').value, margin: +$('#s-margin').value, hose: +$('#s-hose').value })
   .then(m => toast(`${m.lanes.length} Bahnen berechnet.`));
 
 // ---------- Zeitplan ----------
@@ -1958,6 +2025,7 @@ function renderStatus() {
     ['RTK', `${s.rtk === 'fixed' ? 'RTK fixed' : s.rtk === 'float' ? 'RTK float' : 'kein Fix'} · ${s.sats} Sat.`],
     ['Schlauch', `${fmt(s.hose.out)} von ${s.hose.max} m`, 100 * s.hose.out / s.hose.max],
     ['Schlauchzug', `${Math.round(s.hose.tension * 100)} %`, s.hose.tension * 100],
+    ['Route braucht', mapData ? `${mapData.hose_needed} m Schlauch` : '–'],
     ['Ventil', s.valve ? 'offen' : 'geschlossen'],
     ['Bahn', s.lane ? `${s.lane.i} von ${s.lane.n}` : '–'],
     ['Tempo', `${fmt(s.speed, 2)} m/s`],
