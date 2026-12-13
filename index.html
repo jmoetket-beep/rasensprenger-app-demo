@@ -766,6 +766,9 @@ p{margin:0 0 6px}
 .btnrow .btn{flex:1}
 .btn.rec{background:var(--stop);border-color:var(--stop);color:#fff}
 
+.seg.pattern button{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.2;min-height:50px}
+.seg.pattern small{font-size:12px;opacity:.8}
+.lbl{font-size:13px;color:var(--mute);margin:8px 0 0}
 .box{border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--card)}
 .box summary{cursor:pointer;min-height:32px;display:flex;align-items:center;font-weight:600}
 .list{list-style:none;margin:6px 0;padding:0}
@@ -939,7 +942,13 @@ body.sim #top{padding-top:6px}
         <div class="seg speedseg" role="group" aria-label="Tempo"></div>
         <div class="btnrow" id="rec-btns"></div>
         <details class="box">
-          <summary>Sperrzonen und Bahnen</summary>
+          <summary>Bahnen, Schlauch und Sperrzonen</summary>
+          <p class="lbl">Fahrmuster</p>
+          <div class="seg pattern" id="s-pattern" role="group" aria-label="Fahrmuster">
+            <button data-p="zigzag" aria-pressed="false">Zickzack<small></small></button>
+            <button data-p="comb" aria-pressed="false">Hin und zurück<small></small></button>
+          </div>
+          <p class="small" id="s-pattern-info"></p>
           <ul id="zones" class="list"></ul>
           <div class="form2">
             <label>Bahnabstand (Wurfweite) <span><input id="s-spacing" type="number" step="0.5" min="0.5" max="15" inputmode="decimal"> m</span></label>
@@ -1186,6 +1195,7 @@ body.sim #top{padding-top:6px}
     ],
   };
 
+  const PATTERNS = ['zigzag', 'comb'];
   const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
   // ---------- Roboter ----------
@@ -1202,7 +1212,7 @@ body.sim #top{padding-top:6px}
         area: DEMO.area.slice(),
         zones: DEMO.zones.map((z, i) => ({ id: 'z' + (i + 1), name: z.name, pts: z.pts })),
         park: DEMO.park.slice(),
-        settings: { spacing: 3, margin: 0.6, hose: 150 },
+        settings: { spacing: 3, margin: 0.6, hose: 150, pattern: 'zigzag' },
       };
       this.nextZone = 2;
       this.replan();
@@ -1245,6 +1255,7 @@ body.sim #top{padding-top:6px}
         if (body.spacing != null) s.spacing = Math.max(0.5, Math.min(15, +body.spacing));
         if (body.margin != null) s.margin = Math.max(0, Math.min(3, +body.margin));
         if (body.hose != null) s.hose = Math.max(5, Math.min(500, +body.hose));
+        if (PATTERNS.includes(body.pattern)) s.pattern = body.pattern;
         this.replan(); return this.mapChanged();
       }
       if (method === 'DELETE' && path.startsWith('/api/zones/')) {
@@ -1321,27 +1332,60 @@ body.sim #top{padding-top:6px}
       const path = this.missionPath(this.p);
       this.path = path; this.seg = 0; this.mode = 'running';
       const lanes = this.lanes;
-      this.laneSpeeds = lanes.map(l => Math.min(0.6, dist(l[0], l[1]) / (this.schedule.lane_min * 60)));
+      // Dauer pro Bahn gilt für die ganze Bahn; bei „Hin und zurück“ teilt sie sich auf zwei Durchgänge auf
+      const passes = this.map.settings.pattern === 'comb' ? 2 : 1;
+      this.laneSpeeds = lanes.map(l => Math.min(0.6, dist(l[0], l[1]) * passes / (this.schedule.lane_min * 60)));
       this.lastRun = this.clock;
       this.log('info', (bySchedule ? 'Zeitplan: ' : '') + `Sprengen gestartet, ${lanes.length} Bahnen.`);
       return { ok: true };
     }
 
-    missionPath(from) {
+    /**
+     * Weg einer Mission.
+     * zigzag: Bahn für Bahn im Zickzack, der Schlauch liegt auf dem ganzen Weg.
+     * comb:   jede Bahn hin und auf dem Schlauch zurück (aufrollen), dann zur nächsten Bahn.
+     *         Es liegt nur der Weg entlang der Bahnanfänge plus eine Bahn aus.
+     */
+    missionPath(from, pattern = this.map.settings.pattern) {
       const path = [];
       let cur = from;
-      this.lanes.forEach((l, i) => {
-        this.transit(cur, l[0]).forEach(t => path.push({ ...t, lane: i }));
-        path.push({ a: l[0], b: l[1], spray: true, lane: i });
-        cur = l[1];
+      this.laneOrder(from, pattern).forEach(i => {
+        let [a, b] = this.lanes[i];
+        if (pattern === 'comb' && dist(cur, b) < dist(cur, a)) [a, b] = [b, a];
+        this.transit(cur, a).forEach(t => path.push({ ...t, lane: i }));
+        path.push({ a, b, spray: true, lane: i });
+        if (pattern === 'comb') { path.push({ a: b, b: a, spray: true, lane: i, back: true }); cur = a; }
+        else cur = b;
       });
       return path;
     }
 
-    // Schlauchlänge, die eine Mission ab der Parkposition braucht (Schlauch liegt auf dem ganzen Weg)
-    hoseNeeded() {
+    // Reihenfolge: Zickzack wie geplant; bei „Hin und zurück“ immer die Bahn, deren Ende
+    // dem letzten Bahnanfang am nächsten liegt (der Roboter steht danach wieder dort).
+    laneOrder(from, pattern) {
+      const idx = this.lanes.map((_, i) => i);
+      if (pattern !== 'comb') return idx;
+      const out = [];
+      let cur = from;
+      while (idx.length) {
+        let best = 0, bd = Infinity, bp = null;
+        idx.forEach((i, k) => this.lanes[i].forEach(p => { const d = dist(cur, p); if (d < bd) { bd = d; best = k; bp = p; } }));
+        out.push(idx.splice(best, 1)[0]);
+        cur = bp;
+      }
+      return out;
+    }
+
+    // Größte abgerollte Schlauchlänge auf diesem Weg (vorwärts abgeben, back = aufrollen)
+    static hosePeak(path, start = 0) {
+      let out = start, peak = start;
+      for (const g of path) { out += (g.back ? -1 : 1) * dist(g.a, g.b); peak = Math.max(peak, out); }
+      return peak;
+    }
+
+    hoseNeeded(pattern) {
       if (!this.map.park || !this.lanes.length) return 0;
-      return this.missionPath(this.map.park).reduce((s, g) => s + dist(g.a, g.b), 0);
+      return RobotSim.hosePeak(this.missionPath(this.map.park, pattern));
     }
 
     cannotStart() {
@@ -1349,7 +1393,7 @@ body.sim #top{padding-top:6px}
       if (!this.map.park) return 'Keine Parkposition gespeichert.';
       if (!this.lanes.length) return 'Keine Bahnen berechnet.';
       if (this.rtk !== 'fixed') return 'Kein RTK-Fix.';
-      const need = hoseLen(this.trail, this.p) + this.missionPath(this.p).reduce((s, g) => s + dist(g.a, g.b), 0);
+      const need = RobotSim.hosePeak(this.missionPath(this.p), hoseLen(this.trail, this.p));
       if (need > this.map.settings.hose) return `Schlauch zu kurz: Route braucht ${Math.ceil(need)} m, Trommel hat ${this.map.settings.hose} m.`;
       if (this.batt < 20) return 'Akku unter 20 %.';
       return null;
@@ -1413,6 +1457,7 @@ body.sim #top{padding-top:6px}
         park: m.park ? ll(m.park) : null,
         lanes: this.lanes.map(l => l.map(ll)),
         hose_needed: Math.ceil(this.hoseNeeded()),
+        hose_by_pattern: Object.fromEntries(PATTERNS.map(p => [p, Math.ceil(this.hoseNeeded(p))])),
         settings: { ...m.settings },
       };
     }
@@ -1979,10 +2024,22 @@ function renderSettings() {
   $('#s-spacing').value = mapData.settings.spacing;
   $('#s-margin').value = mapData.settings.margin;
   $('#s-hose').value = mapData.settings.hose;
-  const need = mapData.hose_needed || 0;
-  $('#s-need').textContent = `${mapData.lanes.length} Bahnen. Der Schlauch liegt hinter dem Roboter auf dem ganzen Weg: `
-    + `diese Route braucht ${need} m` + (need > mapData.settings.hose ? ', mehr als auf der Trommel ist.' : '.');
+  const need = mapData.hose_needed || 0, by = mapData.hose_by_pattern || {}, pat = mapData.settings.pattern;
+  document.querySelectorAll('#s-pattern button').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.dataset.p === pat));
+    b.querySelector('small').textContent = by[b.dataset.p] != null ? by[b.dataset.p] + ' m Schlauch' : '';
+  });
+  $('#s-pattern-info').textContent = pat === 'comb'
+    ? 'Jede Bahn hin und auf dem Schlauch zurück, dabei rollt die Trommel auf. Gesprengt wird in beide Richtungen.'
+    : 'Bahn für Bahn im Zickzack. Der Schlauch bleibt auf dem ganzen Weg liegen, bis der Roboter heimfährt.';
+  $('#s-need').textContent = `${mapData.lanes.length} Bahnen, diese Route braucht ${need} m Schlauch`
+    + (need > mapData.settings.hose ? ', mehr als auf der Trommel ist.' : '.');
 }
+$('#s-pattern').onclick = e => {
+  const b = e.target.closest('button'); if (!b || !mapData || b.dataset.p === mapData.settings.pattern) return;
+  if (state && ['running', 'returning', 'paused'].includes(state.mode)) return toast('Erst die laufende Mission beenden.');
+  call('PUT', '/api/settings', { pattern: b.dataset.p }).then(m => toast(`Fahrmuster: ${b.firstChild.textContent}, ${m.hose_needed} m Schlauch.`));
+};
 $('#s-save').onclick = () => call('PUT', '/api/settings', { spacing: +$('#s-spacing').value, margin: +$('#s-margin').value, hose: +$('#s-hose').value })
   .then(m => toast(`${m.lanes.length} Bahnen berechnet.`));
 
