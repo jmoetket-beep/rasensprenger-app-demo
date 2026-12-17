@@ -945,8 +945,8 @@ body.sim #top{padding-top:6px}
           <summary>Bahnen, Schlauch und Sperrzonen</summary>
           <p class="lbl">Fahrmuster</p>
           <div class="seg pattern" id="s-pattern" role="group" aria-label="Fahrmuster">
-            <button data-p="zigzag" aria-pressed="false">Zickzack<small></small></button>
             <button data-p="comb" aria-pressed="false">Hin und zurück<small></small></button>
+            <button data-p="zigzag" aria-pressed="false">Zickzack<small></small></button>
           </div>
           <p class="small" id="s-pattern-info"></p>
           <ul id="zones" class="list"></ul>
@@ -1212,7 +1212,7 @@ body.sim #top{padding-top:6px}
         area: DEMO.area.slice(),
         zones: DEMO.zones.map((z, i) => ({ id: 'z' + (i + 1), name: z.name, pts: z.pts })),
         park: DEMO.park.slice(),
-        settings: { spacing: 3, margin: 0.6, hose: 150, pattern: 'zigzag' },
+        settings: { spacing: 3, margin: 0.6, hose: 150, pattern: 'comb' },
       };
       this.nextZone = 2;
       this.replan();
@@ -1343,7 +1343,7 @@ body.sim #top{padding-top:6px}
     /**
      * Weg einer Mission.
      * zigzag: Bahn für Bahn im Zickzack, der Schlauch liegt auf dem ganzen Weg.
-     * comb:   jede Bahn hin und auf dem Schlauch zurück (aufrollen), dann zur nächsten Bahn.
+     * comb:   jede Bahn hin und rückwärts auf dem Schlauch zurück (aufrollen), dann zur nächsten Bahn.
      *         Es liegt nur der Weg entlang der Bahnanfänge plus eine Bahn aus.
      */
     missionPath(from, pattern = this.map.settings.pattern) {
@@ -1404,12 +1404,12 @@ body.sim #top{padding-top:6px}
       return pts.slice(1).map((p, i) => ({ a: pts[i], b: p, spray: false }));
     }
 
-    // Zurück immer auf dem liegenden Schlauch, dabei rollt die Trommel ihn auf.
+    // Zurück immer rückwärts auf dem liegenden Schlauch, dabei rollt die Trommel ihn auf.
     goHome(msg) {
       const pts = [this.p, ...this.trail.slice().reverse()];
-      this.path = pts.slice(1).map((b, i) => ({ a: pts[i], b, spray: false, lane: -1, home: true }))
+      this.path = pts.slice(1).map((b, i) => ({ a: pts[i], b, spray: false, lane: -1, home: true, back: true }))
         .filter(g => dist(g.a, g.b) > 0.05);
-      if (!this.path.length) this.path = [{ a: this.p, b: this.map.park, spray: false, lane: -1, home: true }];
+      if (!this.path.length) this.path = [{ a: this.p, b: this.map.park, spray: false, lane: -1, home: true, back: true }];
       this.seg = 0; this.mode = 'returning'; this.pausedFrom = null;
       if (msg) this.log('info', msg);
     }
@@ -1561,10 +1561,12 @@ body.sim #top{padding-top:6px}
       const t = Math.max(0, Math.min(1, ((this.p[0] - s.a[0]) * dx + (this.p[1] - s.a[1]) * dy) / (len * len)));
       const look = Math.min(1, t + 0.6 / len);
       const tgt = toEnd < 0.6 ? s.b : [s.a[0] + dx * look, s.a[1] + dy * look];
-      const err = wrap(Math.atan2(tgt[1] - this.p[1], tgt[0] - this.p[0]) - this.th);
+      // back = rückwärts fahren (Heck voraus, ohne Wenden): so rollt die Trommel den Schlauch auf
+      const facing = s.back ? this.th + Math.PI : this.th;
+      const err = wrap(Math.atan2(tgt[1] - this.p[1], tgt[0] - this.p[0]) - facing);
       const vmax = s.spray ? this.laneSpeeds[s.lane] : 0.5;
       if (Math.abs(err) > 0.6) return [0, Math.sign(err) * 1.0]; // auf der Stelle drehen
-      return [vmax * Math.min(1, toEnd / 0.4 + 0.3), err * 2.5];
+      return [(s.back ? -1 : 1) * vmax * Math.min(1, toEnd / 0.4 + 0.3), err * 2.5];
     }
 
     valveOpen() {
@@ -2030,8 +2032,8 @@ function renderSettings() {
     b.querySelector('small').textContent = by[b.dataset.p] != null ? by[b.dataset.p] + ' m Schlauch' : '';
   });
   $('#s-pattern-info').textContent = pat === 'comb'
-    ? 'Jede Bahn hin und auf dem Schlauch zurück, dabei rollt die Trommel auf. Gesprengt wird in beide Richtungen.'
-    : 'Bahn für Bahn im Zickzack. Der Schlauch bleibt auf dem ganzen Weg liegen, bis der Roboter heimfährt.';
+    ? 'Standard: Jede Bahn vorwärts hin und rückwärts auf dem Schlauch zurück, ohne zu wenden. Dabei rollt die Trommel auf, gesprengt wird in beide Richtungen.'
+    : 'Bahn für Bahn im Zickzack. Der Schlauch bleibt auf dem ganzen Weg liegen, bis der Roboter rückwärts heimfährt und ihn aufrollt.';
   $('#s-need').textContent = `${mapData.lanes.length} Bahnen, diese Route braucht ${need} m Schlauch`
     + (need > mapData.settings.hose ? ', mehr als auf der Trommel ist.' : '.');
 }
