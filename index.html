@@ -2135,15 +2135,43 @@ function simCall(o) {
   if (o.action) api.sim.simAction(o.action);
 }
 
+// ---------- Hintergrundkarte ----------
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = true; s.onload = ok; s.onerror = fail;
+    document.head.append(s);
+  });
+}
+
+async function addBaseMap(t) {
+  const opacity = t.opacity != null ? t.opacity : 0.7;
+  if (t.provider === 'google') {
+    // Google-Satellitenbild über die offizielle Maps JavaScript API (Plugin GoogleMutant)
+    try {
+      await loadScript('https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(t.key) + '&loading=async&v=weekly');
+      for (let i = 0; i < 50 && !(window.google && google.maps && google.maps.Map); i++) await new Promise(r => setTimeout(r, 100));
+      await loadScript('vendor/Leaflet.GoogleMutant.js');
+      L.gridLayer.googleMutant({ type: t.type || 'satellite', maxZoom: 23, opacity }).addTo(map).bringToBack();
+      return;
+    } catch (_) {
+      toast('Google-Karte lädt nicht, zeige OpenStreetMap.');
+      t = { provider: 'xyz', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap-Mitwirkende', maxNativeZoom: 19 };
+    }
+  }
+  const opts = { attribution: t.attribution, maxNativeZoom: t.maxNativeZoom || 19, maxZoom: 23, opacity };
+  const layer = t.provider === 'wms'
+    ? L.tileLayer.wms(t.url, { ...opts, layers: t.layers, format: t.format || 'image/jpeg', version: '1.3.0', transparent: false })
+    : L.tileLayer(t.url, opts);
+  layer.addTo(map).bringToBack();
+}
+
 // ---------- Start ----------
 async function init() {
   try {
     config = await api.req('GET', '/api/config');
     // Online-Karte im Hintergrund, leicht durchsichtig (Standard 70 % Deckkraft)
-    if (config.tiles) L.tileLayer(config.tiles.url, {
-      attribution: config.tiles.attribution, maxNativeZoom: config.tiles.maxNativeZoom || 19, maxZoom: 23,
-      opacity: config.tiles.opacity != null ? config.tiles.opacity : 0.7,
-    }).addTo(map);
+    if (config.tiles) addBaseMap(config.tiles);
     if (!SIM && api.ws && api.ws.readyState === 1) setConn(true, connLabel());
     else map.attributionControl.setPrefix(false);
     (config.backdrop || []).forEach(b => L.polygon(b.pts, { ...(STYLE[b.kind] || STYLE.terrace), interactive: false }).addTo(layers.backdrop));
