@@ -1671,13 +1671,19 @@ const api = {
     const open = () => {
       const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
       this.ws = ws;
-      ws.onopen = () => { delay = 1000; setConn(true, 'verbunden'); };
+      ws.onopen = () => { delay = 1000; setConn(true, connLabel()); };
       ws.onmessage = e => { try { this.emit(JSON.parse(e.data)); } catch (_) { /* ignorieren */ } };
       ws.onclose = () => { setConn(false, 'keine Verbindung'); setTimeout(open, delay); delay = Math.min(delay * 2, 8000); };
     };
     open();
   },
 };
+
+// Was steckt dahinter? gps = echte Position, Motoren aus; hw = echter Roboter
+function connLabel() {
+  const b = config && config.backend;
+  return b === 'gps' ? 'live · Motoren aus' : b === 'hw' ? 'live' : b === 'sim' ? 'Simulation (Pi)' : 'verbunden';
+}
 
 function setConn(ok, text) {
   const c = $('#conn');
@@ -1798,7 +1804,8 @@ function onState(s) {
   const ll = [s.pos.lat, s.pos.lng];
 
   chip('#c-mode', MODE[s.mode] || s.mode, s.mode === 'estop' || s.mode === 'error' ? 'bad' : s.mode === 'running' ? 'ok' : '');
-  chip('#c-batt', s.battery.pct + ' %', s.battery.pct < 20 ? 'bad' : s.battery.pct < 35 ? 'warn' : '');
+  if (s.battery) chip('#c-batt', s.battery.pct + ' %', s.battery.pct < 20 ? 'bad' : s.battery.pct < 35 ? 'warn' : '');
+  else chip('#c-batt', '–', '');
   chip('#c-rtk', s.rtk === 'fixed' ? 'Fix' : s.rtk === 'float' ? 'Float' : 'kein', s.rtk === 'fixed' ? 'ok' : s.rtk === 'float' ? 'warn' : 'bad');
   chip('#c-hose', fmt(s.hose.out) + ' m', s.hose.tension > 0.7 ? 'bad' : s.hose.out > s.hose.max * 0.85 ? 'warn' : '');
   chip('#c-valve', s.valve ? 'offen' : 'zu', s.valve ? 'water' : '');
@@ -2080,7 +2087,7 @@ function renderStatus() {
   const s = state;
   const items = [
     ['Modus', MODE[s.mode]],
-    ['Akku', `${s.battery.pct} % · ${fmt(s.battery.volt)} V`, s.battery.pct],
+    s.battery ? ['Akku', `${s.battery.pct} % · ${fmt(s.battery.volt)} V`, s.battery.pct] : ['Akku', 'nicht gemessen'],
     ['RTK', `${s.rtk === 'fixed' ? 'RTK fixed' : s.rtk === 'float' ? 'RTK float' : 'kein Fix'} · ${s.sats} Sat.`],
     ['Schlauch', `${fmt(s.hose.out)} von ${s.hose.max} m`, 100 * s.hose.out / s.hose.max],
     ['Schlauchzug', `${Math.round(s.hose.tension * 100)} %`, s.hose.tension * 100],
@@ -2132,9 +2139,12 @@ function simCall(o) {
 async function init() {
   try {
     config = await api.req('GET', '/api/config');
+    // Online-Karte im Hintergrund, leicht durchsichtig (Standard 70 % Deckkraft)
     if (config.tiles) L.tileLayer(config.tiles.url, {
       attribution: config.tiles.attribution, maxNativeZoom: config.tiles.maxNativeZoom || 19, maxZoom: 23,
+      opacity: config.tiles.opacity != null ? config.tiles.opacity : 0.7,
     }).addTo(map);
+    if (!SIM && api.ws && api.ws.readyState === 1) setConn(true, connLabel());
     else map.attributionControl.setPrefix(false);
     (config.backdrop || []).forEach(b => L.polygon(b.pts, { ...(STYLE[b.kind] || STYLE.terrace), interactive: false }).addTo(layers.backdrop));
     if (SIM) $('#map').style.background = '#4f7a45';
