@@ -828,11 +828,38 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
 #simbar .menu{position:absolute;z-index:3000;top:40px;right:0;background:#123a2c;border:1px solid #2f5e4a;border-radius:10px;padding:6px;display:grid;gap:4px;width:220px}
 #simbar .menu button{text-align:left;min-height:40px}
 
-@media (min-width:900px) and (min-height:700px){
-  body.sim{background:#071a13}
-  body.sim #shell{align-items:center;justify-content:center;gap:10px;padding:16px}
-  body.sim #simbar{width:min(430px,100%);border-radius:14px}
-  body.sim #app{flex:none;width:min(430px,100%);height:min(860px,calc(100dvh - 90px));border-radius:28px;overflow:hidden;border:8px solid #1b2b24;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+/* Desktop: große Karte links, Bedienung rechts, Status immer sichtbar unter der Karte */
+@media (min-width:1000px) and (min-height:600px){
+  #app{display:grid;grid-template-columns:minmax(0,1fr) clamp(380px,30vw,460px);
+    grid-template-rows:auto auto auto minmax(0,1fr) auto;
+    grid-template-areas:"top top" "map controls" "map tabs" "map panel" "status panel"}
+  #top{grid-area:top;display:flex;align-items:center;gap:20px;padding:10px 20px}
+  #top h1{font-size:22px}
+  .row1{flex:none;gap:16px}
+  .chips{margin:0;padding:0;flex:1;justify-content:flex-end}
+  .chip{font-size:14px;padding:4px 12px}
+  #mapwrap{grid-area:map;min-height:0}
+  #panels{display:contents}
+  #controls{grid-area:controls;padding:14px 16px 6px;border-left:1px solid var(--line)}
+  #tabs{grid-area:tabs;grid-template-columns:repeat(3,minmax(0,1fr));border-top:0;border-bottom:1px solid var(--line);border-left:1px solid var(--line);padding:0}
+  #tabs button[data-p=p-status]{display:none}
+  #tabs button[aria-current=page]{box-shadow:inset 0 -3px 0 var(--go)}
+  .panel{grid-area:panel;overflow-y:auto;padding:14px 16px;border-left:1px solid var(--line)}
+  #p-status,#p-status[hidden]{grid-area:status;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:4px 20px;
+    max-height:32dvh;overflow:hidden;padding:12px 20px;border-top:1px solid var(--line);border-left:0;background:var(--bg)}
+  #panels #p-status h2{display:none}
+  #p-status,#p-status[hidden]{grid-template-rows:auto minmax(0,1fr)}
+  #stats{grid-column:1;grid-row:1 / span 2;align-content:start;overflow-y:auto;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  #stats dd{font-size:17px}
+  #stats>div{padding:6px 10px}
+  #p-status h3{grid-column:2;margin:0}
+  #log{grid-column:2;overflow-y:auto}
+  .hint{display:block}
+  #panels h2{display:block}
+  .arrow{--a:76px}
+  #toast{bottom:40px}
+  body.sim #simbar{padding:6px 20px}
+  #simbar strong{display:inline}
 }
 /* Simulationsleiste über der App: dann braucht der App-Kopf keinen Abstand für die Notch */
 body.sim #top{padding-top:6px}
@@ -1963,6 +1990,14 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.panel').forEach(p => p.hidden = p.id !== b.dataset.p);
   setTimeout(() => map.invalidateSize(), 50);
 });
+// Desktop: Status steht immer unter der Karte, rechts bleibt Fahren/Einmessen/Zeitplan
+const desk = window.matchMedia('(min-width:1000px) and (min-height:600px)');
+function onDesk() {
+  if (desk.matches && !$('#p-drive').hidden + !$('#p-rec').hidden + !$('#p-plan').hidden === 0) $('#tabs [data-p="p-drive"]').click();
+  setTimeout(() => map.invalidateSize(), 50);
+}
+desk.addEventListener('change', onDesk);
+onDesk();
 
 // ---------- Einmessen ----------
 let recKind = 'area';
@@ -2083,7 +2118,7 @@ $('#sc-save').onclick = () => {
 
 // ---------- Status ----------
 function renderStatus() {
-  if ($('#p-status').hidden) return;
+  if (getComputedStyle($('#p-status')).display === 'none') return;
   const s = state;
   const items = [
     ['Modus', MODE[s.mode]],
