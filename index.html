@@ -914,6 +914,10 @@ body.sim #top{padding-top:6px}
 .list .dot.zone{background:#7a5a3a}
 .virt{margin-top:12px}
 .virt[hidden]{display:none}
+#edit-btns .eover{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:15px}
+#edit-btns .eover input{width:22px;height:22px}
+#edit-btns .eover small{flex:1 1 100%;color:var(--muted,#5b6b63);font-size:13px}
+.list .noover{color:#a3110d;font-size:12px}
 </style>
 </head>
 <body>
@@ -1000,8 +1004,10 @@ body.sim #top{padding-top:6px}
           <p class="small" id="s-pattern-info"></p>
           <ul id="zones" class="list"></ul>
           <div class="form2">
-            <label>Bahnabstand (Wurfweite) <span><input id="s-spacing" type="number" step="0.5" min="0.5" max="15" inputmode="decimal"> m</span></label>
-            <label>Randabstand <span><input id="s-margin" type="number" step="0.1" min="0" max="3" inputmode="decimal"> m</span></label>
+            <label>Bahnabstand <span><input id="s-spacing" type="number" step="0.5" min="0.5" max="15" inputmode="decimal"> m</span></label>
+            <label>Wurfweite (Radius der Düse) <span><input id="s-throw" type="number" step="0.1" min="0.3" max="15" inputmode="decimal"> m</span></label>
+            <label>Randabstand des Roboters <span><input id="s-margin" type="number" step="0.1" min="0" max="3" inputmode="decimal"> m</span></label>
+            <label>Kleinster Schlauch-Bogen (Radius) <span><input id="s-hradius" type="number" step="0.1" min="0.2" max="5" inputmode="decimal"> m</span></label>
             <label>Schlauch auf der Trommel <span><input id="s-hose" type="number" step="5" min="5" max="500" inputmode="decimal"> m</span></label>
           </div>
           <p class="small" id="s-need"></p>
@@ -1185,60 +1191,279 @@ body.sim #top{padding-top:6px}
 
   const hoseLen = (trail, p) => pathLen(trail) + dist(trail[trail.length - 1], p);
 
-  /**
-   * Bahnen berechnen (Boustrophedon): parallele Linien entlang der längsten
-   * Kante, Sperrzonen werden ausgespart, Randabstand an beiden Enden.
-   * Alle Koordinaten in Metern (lokales System). Gibt [[a,b], ...] zurück.
-   */
-  function planLanes(area, zones, spacing, margin, start) {
+  // ---------- Polygone versetzen (wie planner.offset_poly) ----------
+  const signedArea = poly => poly.reduce((s, p, i) => { const q = poly[(i + poly.length - 1) % poly.length]; return s + q[0] * p[1] - p[0] * q[1]; }, 0) / 2;
+  function offsetPoly(poly, d) {
+    const n = poly.length;
+    if (n < 3) return null;
+    if (Math.abs(d) < 1e-9) return poly.map(p => p.slice());
+    const ccw = signedArea(poly) > 0;
+    const lines = poly.map((a, i) => {
+      const b = poly[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], ln = Math.hypot(dx, dy) || 1e-9;
+      const nx = ccw ? dy / ln : -dy / ln, ny = ccw ? -dx / ln : dx / ln;
+      return [[a[0] + nx * d, a[1] + ny * d], [dx / ln, dy / ln], [nx, ny]];
+    });
+    const out = poly.map((v, i) => {
+      const [p1, d1, n1] = lines[(i + n - 1) % n], [p2, d2, n2] = lines[i];
+      const den = d1[0] * d2[1] - d1[1] * d2[0];
+      let q;
+      if (Math.abs(den) < 1e-6) q = p2;
+      else { const t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / den; q = [p1[0] + d1[0] * t, p1[1] + d1[1] * t]; }
+      const lim = 3 * Math.abs(d);
+      if (dist(q, v) > lim) {
+        const mx = n1[0] + n2[0], my = n1[1] + n2[1], ml = Math.hypot(mx, my) || 1, sg = d > 0 ? 1 : -1;
+        q = [v[0] + mx / ml * lim * sg, v[1] + my / ml * lim * sg];
+      }
+      return q;
+    });
+    const a0 = signedArea(poly), a1 = signedArea(out);
+    if ((d < 0 && (a0 > 0) !== (a1 > 0)) || Math.abs(a1) < 0.05) return null;
+    return out;
+  }
+  // Abstand der Roboter-Mitte zu einer Grenze: überspritzen erlaubt = Randabstand, sonst Wurfweite
+  const ringOffset = (over, s) => over ? +s.margin : Math.max(+s.margin, +s.throw);
+  function workRegion(area, areaOver, zones, s) {
+    const W = offsetPoly(area, -ringOffset(areaOver, s));
+    const H = zones.map(([z, o]) => offsetPoly(z, ringOffset(o, s))).filter(Boolean);
+    return [W, H];
+  }
+  const inRegion = (p, W, H) => !!W && pointInPoly(p, W) && !H.some(h => pointInPoly(p, h));
+
+  // ---------- Bahnplanung (wie planner.plan_lanes) ----------
+  function rowCuts(poly, y) {
+    const xs = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
+    }
+    xs.sort((p, q) => p - q);
+    const out = [];
+    for (let i = 0; i + 1 < xs.length; i += 2) out.push([xs[i], xs[i + 1]]);
+    return out;
+  }
+  function subtract(iv, cut) {
+    const out = [];
+    for (const [a, b] of iv) {
+      let segs = [[a, b]];
+      for (const [c, d] of cut) {
+        const nxt = [];
+        for (const [x, y] of segs) {
+          if (d <= x || c >= y) nxt.push([x, y]);
+          else { if (c > x) nxt.push([x, c]); if (d < y) nxt.push([d, y]); }
+        }
+        segs = nxt;
+      }
+      out.push(...segs);
+    }
+    return out;
+  }
+  /** Bahnen bis an den Rand: Reihen gleichmäßig verteilt plus Randbahnen. zones = [[pts, over], ...] */
+  function planLanes(area, zones, s, areaOver = true) {
     if (!area || area.length < 3) return [];
+    const [W, H] = workRegion(area, areaOver, zones, s);
+    if (!W) return [];
+    const spacing = Math.max(0.5, +s.spacing);
     let angle = 0, longest = 0;
     for (let i = 0; i < area.length; i++) {
       const a = area[i], b = area[(i + 1) % area.length], l = dist(a, b);
       if (l > longest) { longest = l; angle = Math.atan2(b[1] - a[1], b[0] - a[0]); }
     }
-    const polys = [area, ...zones].map(poly => poly.map(p => rot(p, -angle)));
-    const ys = polys[0].map(p => p[1]);
-    const y0 = Math.min(...ys) + margin, y1 = Math.max(...ys) - margin;
-    const rows = [];
-    if (y1 - y0 < spacing) rows.push((y0 + y1) / 2);
-    else for (let y = y0 + spacing / 2; y <= y1 - spacing / 2 + 1e-6; y += spacing) rows.push(y);
-
-    const segs = [];
+    const Wr = W.map(p => rot(p, -angle)), Hr = H.map(h => h.map(p => rot(p, -angle)));
+    const ys = Wr.map(p => p[1]);
+    const y0 = Math.min(...ys) + 0.05, y1 = Math.max(...ys) - 0.05;
+    let rows;
+    if (y1 - y0 < 0.1) rows = [(y0 + y1) / 2];
+    else { const n = Math.ceil((y1 - y0) / spacing) + 1; rows = Array.from({ length: n }, (_, k) => y0 + k * (y1 - y0) / (n - 1)); }
+    const lanes = [];
     for (const y of rows) {
-      const xs = [];
-      for (const poly of polys) {
-        for (let i = 0; i < poly.length; i++) {
-          const a = poly[i], b = poly[(i + 1) % poly.length];
-          if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
+      const cut = Hr.flatMap(h => rowCuts(h, y)).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+      for (const [xa, xb] of subtract(rowCuts(Wr, y), cut))
+        if (xb - xa >= 0.3) lanes.push({ a: rot([xa, y], angle), b: rot([xb, y], angle), kind: 'row' });
+    }
+    for (const [ring, outer] of [[W, true], ...H.map(h => [h, false])]) {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length];
+        if (dist(a, b) < 0.8) continue;
+        let ok = true;
+        for (const t of [0.02, 0.5, 0.98]) {
+          const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+          if (!outer && !pointInPoly(q, W) && distToPoly(q, W) > 0.05) ok = false;
+          if (H.some(h => h !== ring && pointInPoly(q, h))) ok = false;
+        }
+        if (ok) lanes.push({ a: a.slice(), b: b.slice(), kind: 'edge' });
+      }
+    }
+    return lanes;
+  }
+
+  // ---------- Bögen (Dubins) für den Schlauch ----------
+  const TAU = 2 * Math.PI;
+  const mod = a => ((a % TAU) + TAU) % TAU;
+  function dubinsWords(p0, h0, p1, h1, R) {
+    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], D = Math.hypot(dx, dy), d = D / R;
+    const th = D > 1e-9 ? Math.atan2(dy, dx) : 0;
+    const a = mod(h0 - th), b = mod(h1 - th);
+    const sa = Math.sin(a), sb = Math.sin(b), ca = Math.cos(a), cb = Math.cos(b), cab = Math.cos(a - b);
+    const out = [];
+    let p2 = 2 + d * d - 2 * cab + 2 * d * (sa - sb);
+    if (p2 >= 0) { const t = Math.atan2(cb - ca, d + sa - sb); out.push(['LSL', [mod(-a + t), Math.sqrt(p2), mod(b - t)]]); }
+    p2 = 2 + d * d - 2 * cab + 2 * d * (sb - sa);
+    if (p2 >= 0) { const t = Math.atan2(ca - cb, d - sa + sb); out.push(['RSR', [mod(a - t), Math.sqrt(p2), mod(-b + t)]]); }
+    p2 = -2 + d * d + 2 * cab + 2 * d * (sa + sb);
+    if (p2 >= 0) { const p = Math.sqrt(p2), t = Math.atan2(-ca - cb, d + sa + sb) - Math.atan2(-2, p); out.push(['LSR', [mod(-a + t), p, mod(-mod(b) + t)]]); }
+    p2 = -2 + d * d + 2 * cab - 2 * d * (sa + sb);
+    if (p2 >= 0) { const p = Math.sqrt(p2), t = Math.atan2(ca + cb, d - sa - sb) - Math.atan2(2, p); out.push(['RSL', [mod(a - t), p, mod(b - t)]]); }
+    let tmp = (6 - d * d + 2 * cab + 2 * d * (sa - sb)) / 8;
+    if (Math.abs(tmp) <= 1) { const p = mod(TAU - Math.acos(tmp)), t = mod(a - Math.atan2(ca - cb, d - sa + sb) + p / 2); out.push(['RLR', [t, p, mod(a - b - t + p)]]); }
+    tmp = (6 - d * d + 2 * cab + 2 * d * (sb - sa)) / 8;
+    if (Math.abs(tmp) <= 1) { const p = mod(TAU - Math.acos(tmp)), t = mod(-a - Math.atan2(ca - cb, d + sa - sb) + p / 2); out.push(['LRL', [t, p, mod(mod(b) - a - t + p)]]); }
+    return out.map(([w, v]) => [(v[0] + v[1] + v[2]) * R, w, v]).sort((x, y) => x[0] - y[0]);
+  }
+  function dubinsSample(p0, h0, word, v, R, step = 0.25) {
+    let x = p0[0], y = p0[1], h = h0;
+    const pts = [];
+    for (let s = 0; s < 3; s++) {
+      const L = v[s] * R, n = Math.max(1, Math.ceil(L / step)), ds = L / n;
+      for (let i = 0; i < n; i++) {
+        if (word[s] === 'S') { x += ds * Math.cos(h); y += ds * Math.sin(h); }
+        else {
+          const k = word[s] === 'L' ? 1 : -1, dh = k * ds / R;
+          x += R * k * (Math.sin(h + dh) - Math.sin(h)); y += R * k * (-Math.cos(h + dh) + Math.cos(h)); h += dh;
+        }
+        pts.push([x, y, h]);
+      }
+    }
+    return pts;
+  }
+  function smoothPath(p0, h0, p1, h1, R, oks = []) {
+    const cands = dubinsWords(p0, h0, p1, h1, R).map(([, w, v]) => dubinsSample(p0, h0, w, v, R));
+    if (!cands.length) return [[[p1[0], p1[1], h1]], oks.length];
+    for (let j = 0; j < oks.length; j++)
+      for (const pts of cands) if (pts.every(q => oks[j](q))) return [pts, j];
+    return [cands[0], oks.length];
+  }
+  const dubinsLen = (p0, h0, p1, h1, R) => { const w = dubinsWords(p0, h0, p1, h1, R); return w.length ? w[0][0] : Infinity; };
+
+  // ---------- Fahrplan einer Mission (wie planner.plan_mission) ----------
+  function planMission(lanesIn, start, heading, s, pattern, sprayOk, driveOks, hoseMax, hoseStart, obstacles) {
+    const R = Math.max(0.1, +(s.hose_radius || 1.2)) * 1.06;
+    const hs = (hoseStart || []).map(p => [p[0], p[1]]);
+    const trail = hs.map((p, n) => {
+      const [q, r] = n ? [hs[n - 1], p] : [p, hs[1] || start];
+      return [p[0], p[1], dist(q, r) > 1e-6 ? Math.atan2(r[1] - q[1], r[0] - q[0]) : heading];
+    });
+    if (!trail.length || dist(trail[trail.length - 1], start) > 0.05) trail.push([start[0], start[1], heading]);
+    else trail[trail.length - 1] = [start[0], start[1], heading];
+    const cum = [0];
+    for (let i = 1; i < trail.length; i++) cum.push(cum[i - 1] + dist(trail[i - 1], trail[i]));
+    const path = [], skipped = [];
+    const lanes = lanesIn.map((L, n) => ({ ...L, orig: n }));
+    let todo = lanes.map((_, i) => i);
+    const limit = hoseMax != null && pattern === 'comb';
+    const zoneRings = obstacles.map(o => offsetPoly(o.test, R + 0.4)).filter(Boolean);
+    const emit = (pts, lane, back = false, transit = true) => {
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = [pts[i][0], pts[i][1]], b = [pts[i + 1][0], pts[i + 1][1]];
+        if (dist(a, b) < 1e-3) continue;
+        const g = { a, b, spray: transit ? !!sprayOk([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) : true, lane };
+        if (back) g.back = true;
+        if (transit) g.transit = true;
+        path.push(g);
+      }
+    };
+    const push = pts => pts.forEach(q => { cum.push(cum[cum.length - 1] + dist(trail[trail.length - 1], q)); trail.push(q); });
+    const connect = (P, a, h, strict) => {
+      let [arc, lvl] = smoothPath(P, P[2], a, h, R, driveOks);
+      if (lvl < driveOks.length || !driveOks.length) return arc;
+      if (strict) return null;
+      let best = null;
+      for (const z of zoneRings) for (const v of z) for (let n = 0; n < 8; n++) {
+        const hv = n * TAU / 8;
+        const [a1, l1] = smoothPath(P, P[2], v, hv, R, driveOks);
+        if (l1 >= driveOks.length) continue;
+        const [a2, l2] = smoothPath(v, hv, a, h, R, driveOks);
+        if (l2 >= driveOks.length) continue;
+        if (!best || a1.length + a2.length < best[0]) best = [a1.length + a2.length, a1.concat(a2)];
+      }
+      if (best) return best[1];
+      const way = route(P, a, obstacles);
+      if (way.length > 2) {
+        arc = []; let q = P;
+        for (let j = 1; j < way.length; j++) {
+          const tgt = way[j], hh = j === way.length - 1 ? h : Math.atan2(way[j + 1][1] - tgt[1], way[j + 1][0] - tgt[0]);
+          const [part] = smoothPath(q, q[2], tgt, hh, R, driveOks);
+          arc = arc.concat(part); q = part[part.length - 1];
         }
       }
-      xs.sort((p, q) => p - q);
-      for (let i = 0; i + 1 < xs.length; i += 2) {
-        const xa = xs[i] + margin, xb = xs[i + 1] - margin;
-        if (xb - xa >= 0.5) segs.push([[xa, y], [xb, y]]);
+      return arc;
+    };
+    const choose = candLanes => {
+      const cands = [trail.length - 1];
+      let last = cum[cum.length - 1];
+      for (let k = trail.length - 2; k >= 0; k--) {
+        if (last - cum[k] >= 1.0) { cands.push(k); last = cum[k]; }
+        if (cum[cum.length - 1] - cum[k] > 40) break;
       }
+      const opts = [];
+      for (const i of candLanes) {
+        const L = lanes[i];
+        for (const [a, b] of [[L.a, L.b], [L.b, L.a]]) {
+          const h = Math.atan2(b[1] - a[1], b[0] - a[0]), ln = dist(a, b);
+          for (const k of cands) {
+            const P = trail[k], dl = dubinsLen(P, P[2], a, h, R);
+            if (limit && cum[k] + dl + ln > hoseMax) continue;
+            const rev = cum[cum.length - 1] - cum[k];
+            opts.push([pattern === 'comb' ? rev + dl + (cum[k] + dl) : dl + 20 * rev, i, a, b, h, k, ln]);
+          }
+        }
+      }
+      opts.sort((x, y) => x[0] - y[0]);
+      let strict = true;
+      for (const o of [...opts.slice(0, 60), null, ...opts.slice(0, 5)]) {
+        if (o === null) { strict = false; continue; }
+        const [, i, a, b, h, k, ln] = o;
+        const arc = connect(trail[k], a, h, strict);
+        if (!arc) continue;
+        let la = 0;
+        arc.forEach((q, n) => { la += dist(n ? arc[n - 1] : trail[k], q); });
+        if (limit && cum[k] + la + ln > hoseMax + 0.05) continue;
+        return [i, a, b, h, k, arc];
+      }
+      return null;
+    };
+    while (todo.length) {
+      const cur = trail[trail.length - 1];
+      const near = todo.slice().sort((x, y) => Math.min(dist(cur, lanes[x].a), dist(cur, lanes[x].b)) - Math.min(dist(cur, lanes[y].a), dist(cur, lanes[y].b))).slice(0, 6);
+      const ch = choose(near) || (near.length < todo.length ? choose(todo) : null);
+      if (!ch) {
+        // nichts erreichbar: lange Bahnen halbieren (von beiden Enden anfahren), kurze auslassen
+        const nxt = [];
+        for (const i of todo) {
+          const L = lanes[i];
+          if (dist(L.a, L.b) > 3) {
+            const mid = [(L.a[0] + L.b[0]) / 2, (L.a[1] + L.b[1]) / 2];
+            lanes.push({ a: L.a, b: mid, orig: L.orig }, { a: mid, b: L.b, orig: L.orig });
+            nxt.push(lanes.length - 2, lanes.length - 1);
+          } else skipped.push(L);
+        }
+        todo = nxt;
+        continue;
+      }
+      const [i, a, b, h, k, arc] = ch;
+      todo.splice(todo.indexOf(i), 1);
+      const id = lanes[i].orig;
+      if (k < trail.length - 1) {
+        emit(trail.slice(k).reverse(), id, true);
+        trail.length = k + 1; cum.length = k + 1;
+      }
+      emit([trail[trail.length - 1], ...arc], id);
+      push(arc);
+      const lanePts = [[a[0], a[1], h], [b[0], b[1], h]];
+      emit(lanePts, id, false, false);
+      if (pattern === 'comb') emit(lanePts.slice().reverse(), id, true, false);
+      else push(lanePts.slice(1));
     }
-
-    // Reihenfolge: immer das nächstgelegene Bahnende als Nächstes (ergibt das Zickzack).
-    // Entfernung = Fahrweg um die Sperrzonen herum.
-    const obst = obstaclesFor(polys.slice(1), Math.max(margin, 0.3));
-    const out = [];
-    let cur = start ? rot(start, -angle) : segs.length ? segs[0][0] : [0, 0];
-    const left = segs.slice();
-    while (left.length) {
-      let bi = 0, bd = Infinity, flip = false;
-      left.forEach((s, i) => {
-        const d0 = pathLen(route(cur, s[0], obst)), d1 = pathLen(route(cur, s[1], obst));
-        if (d0 < bd) { bd = d0; bi = i; flip = false; }
-        if (d1 < bd) { bd = d1; bi = i; flip = true; }
-      });
-      const s = left.splice(bi, 1)[0];
-      const lane = flip ? [s[1], s[0]] : s;
-      out.push(lane);
-      cur = lane[1];
-    }
-    return out.map(l => l.map(p => rot(p, angle)));
+    return [path, skipped];
   }
 
   // ---------- Beispielgarten ----------
@@ -1275,9 +1500,9 @@ body.sim #top{padding-top:6px}
 
       this.map = {
         areas: [{ id: 'a1', name: 'Rasenfläche', pts: DEMO.area.slice() }],
-        zones: DEMO.zones.map((z, i) => ({ id: 'z' + (i + 1), name: z.name, pts: z.pts })),
+        zones: DEMO.zones.map((z, i) => ({ id: 'z' + (i + 1), name: z.name, over: true, pts: z.pts })),
         park: DEMO.park.slice(),
-        settings: { spacing: 3, margin: 0.6, hose: 150, pattern: 'comb' },
+        settings: { spacing: 3, margin: 0.6, throw: 1.8, hose_radius: 1.2, hose: 35, pattern: 'comb' },
       };
       this.nextZone = 2;
       this.replan();
@@ -1320,6 +1545,8 @@ body.sim #top{padding-top:6px}
         if (body.spacing != null) s.spacing = Math.max(0.5, Math.min(15, +body.spacing));
         if (body.margin != null) s.margin = Math.max(0, Math.min(3, +body.margin));
         if (body.hose != null) s.hose = Math.max(5, Math.min(500, +body.hose));
+        if (body.throw != null) s.throw = Math.max(0.3, Math.min(15, +body.throw));
+        if (body.hose_radius != null) s.hose_radius = Math.max(0.2, Math.min(5, +body.hose_radius));
         if (PATTERNS.includes(body.pattern)) s.pattern = body.pattern;
         this.replan(); return this.mapChanged();
       }
@@ -1396,7 +1623,8 @@ body.sim #top{padding-top:6px}
     startMission(fail, bySchedule) {
       const why = this.cannotStart();
       if (why) { if (fail) fail(409, why); this.log('warn', 'Zeitplan-Start abgebrochen: ' + why); return; }
-      const path = this.missionPath(this.p);
+      const path = this.missionPath(this.p, undefined, this.th, this.trail);
+      if (this.skipped.length) this.log('warn', `${Math.round(this.skipped.reduce((t, L) => t + dist(L.a, L.b), 0))} m Bahn sind mit ${this.map.settings.hose} m Schlauch nicht erreichbar und werden ausgelassen.`);
       this.path = path; this.seg = 0; this.mode = 'running';
       const lanes = this.lanes;
       // Dauer pro Bahn gilt für die ganze Bahn; bei „Hin und zurück“ teilt sie sich auf zwei Durchgänge auf
@@ -1407,40 +1635,18 @@ body.sim #top{padding-top:6px}
       return { ok: true };
     }
 
-    /**
-     * Weg einer Mission.
-     * zigzag: Bahn für Bahn im Zickzack, der Schlauch liegt auf dem ganzen Weg.
-     * comb:   jede Bahn hin und rückwärts auf dem Schlauch zurück (aufrollen), dann zur nächsten Bahn.
-     *         Es liegt nur der Weg entlang der Bahnanfänge plus eine Bahn aus.
-     */
-    missionPath(from, pattern = this.map.settings.pattern) {
-      const path = [];
-      let cur = from;
-      this.laneOrder(from, pattern).forEach(i => {
-        let [a, b] = this.lanes[i];
-        if (pattern === 'comb' && dist(cur, b) < dist(cur, a)) [a, b] = [b, a];
-        this.transit(cur, a).forEach(t => path.push({ ...t, lane: i }));
-        path.push({ a, b, spray: true, lane: i });
-        if (pattern === 'comb') { path.push({ a: b, b: a, spray: true, lane: i, back: true }); cur = a; }
-        else cur = b;
-      });
-      return path;
-    }
-
-    // Reihenfolge: Zickzack wie geplant; bei „Hin und zurück“ immer die Bahn, deren Ende
-    // dem letzten Bahnanfang am nächsten liegt (der Roboter steht danach wieder dort).
-    laneOrder(from, pattern) {
-      const idx = this.lanes.map((_, i) => i);
-      if (pattern !== 'comb') return idx;
-      const out = [];
-      let cur = from;
-      while (idx.length) {
-        let best = 0, bd = Infinity, bp = null;
-        idx.forEach((i, k) => this.lanes[i].forEach(p => { const d = dist(cur, p); if (d < bd) { bd = d; best = k; bp = p; } }));
-        out.push(idx.splice(best, 1)[0]);
-        cur = bp;
+    // Fahrplan ab from (wie Robot.mission_path); nicht erreichbare Bahnstücke in this.skipped
+    missionPath(from, pattern = this.map.settings.pattern, heading = null, hoseStart = null) {
+      if (!this.lanes.length) { this.skipped = []; return []; }
+      if (heading == null) {
+        const c = this.lanes.reduce((s, [a, b]) => [s[0] + a[0] + b[0], s[1] + a[1] + b[1]], [0, 0]).map(v => v / (2 * this.lanes.length));
+        heading = Math.atan2(c[1] - from[1], c[0] - from[0]);
       }
-      return out;
+      const obst = obstaclesFor(this.map.zones.map(z => z.pts), Math.max(this.map.settings.margin, 0.3));
+      const [path, skipped] = planMission(this.lanes.map(([a, b]) => ({ a, b })), from, heading, this.map.settings, pattern,
+        p => this.sprayOk(p), this.driveOks(), +this.map.settings.hose, hoseStart, obst);
+      this.skipped = skipped;
+      return path;
     }
 
     // Größte abgerollte Schlauchlänge auf diesem Weg (vorwärts abgeben, back = aufrollen)
@@ -1452,7 +1658,7 @@ body.sim #top{padding-top:6px}
 
     hoseNeeded(pattern) {
       if (!this.map.park || !this.lanes.length) return 0;
-      return RobotSim.hosePeak(this.missionPath(this.map.park, pattern));
+      return RobotSim.hosePeak(this.missionPath(this.map.park, pattern, null, [this.map.park]));
     }
 
     cannotStart() {
@@ -1460,15 +1666,10 @@ body.sim #top{padding-top:6px}
       if (!this.map.park) return 'Keine Parkposition gespeichert.';
       if (!this.lanes.length) return 'Keine Bahnen berechnet.';
       if (this.rtk !== 'fixed') return 'Kein RTK-Fix.';
-      const need = RobotSim.hosePeak(this.missionPath(this.p), hoseLen(this.trail, this.p));
+      const need = RobotSim.hosePeak(this.missionPath(this.p, undefined, this.th, this.trail));
       if (need > this.map.settings.hose) return `Schlauch zu kurz: Route braucht ${Math.ceil(need)} m, Trommel hat ${this.map.settings.hose} m.`;
       if (this.batt < 20) return 'Akku unter 20 %.';
       return null;
-    }
-
-    transit(a, b) {
-      const pts = route(a, b, obstaclesFor(this.map.zones.map(z => z.pts), Math.max(this.map.settings.margin, 0.3)));
-      return pts.slice(1).map((p, i) => ({ a: pts[i], b: p, spray: false }));
     }
 
     // Zurück immer rückwärts auf dem liegenden Schlauch, dabei rollt die Trommel ihn auf.
@@ -1506,8 +1707,8 @@ body.sim #top{padding-top:6px}
         if (this.rec.pts.length < 3) fail(400, 'Zu wenige Punkte, bitte länger fahren.');
         const pts = this.rec.pts;
         const n = this.nextZone++;
-        if (this.rec.kind === 'area') this.map.areas.push({ id: 'a' + n, name: (name || '').trim() || 'Rasenfläche ' + (this.map.areas.length + 1), pts });
-        else this.map.zones.push({ id: 'z' + n, name: (name || '').trim() || 'Sperrzone ' + (this.map.zones.length + 1), pts });
+        if (this.rec.kind === 'area') this.map.areas.push({ id: 'a' + n, name: (name || '').trim() || 'Rasenfläche ' + (this.map.areas.length + 1), over: true, pts });
+        else this.map.zones.push({ id: 'z' + n, name: (name || '').trim() || 'Sperrzone ' + (this.map.zones.length + 1), over: true, pts });
         this.log('info', this.rec.kind === 'area' ? 'Rasenfläche gespeichert.' : 'Sperrzone gespeichert.');
         this.rec = null; if (this.mode === 'recording') this.mode = 'idle';
         this.replan(); return this.mapChanged();
@@ -1516,30 +1717,35 @@ body.sim #top{padding-top:6px}
     }
 
     replan() {
-      const m = this.map;
-      // alle Rasenflächen, ab dem Parkplatz immer die nächste zuerst (wie Robot.replan)
-      const zones = m.zones.map(z => z.pts), todo = m.areas.filter(a => a.pts.length >= 3);
-      this.lanes = []; this.laneArea = [];
-      let cur = m.park;
-      while (todo.length) {
-        const near = a => cur ? Math.min(...a.pts.map(p => dist(cur, p))) : 0;
-        const a = todo.reduce((b, x) => near(x) < near(b) ? x : b, todo[0]);
-        todo.splice(todo.indexOf(a), 1);
-        const lanes = planLanes(a.pts, zones, m.settings.spacing, m.settings.margin, cur);
-        this.lanes.push(...lanes); lanes.forEach(() => this.laneArea.push(a.pts));
-        if (lanes.length) cur = lanes[lanes.length - 1][1];
+      // Bahnen aller Rasenflächen (Reihen und Randbahnen), wie Robot.replan
+      const m = this.map, st = m.settings, zones = m.zones.map(z => [z.pts, z.over !== false]);
+      this.lanes = []; this.laneArea = []; this.laneKind = []; this.regions = []; this.skipped = [];
+      for (const a of m.areas) {
+        if (a.pts.length < 3) continue;
+        for (const L of planLanes(a.pts, zones, st, a.over !== false)) { this.lanes.push([L.a, L.b]); this.laneKind.push(L.kind); this.laneArea.push(a.pts); }
+        this.regions.push(workRegion(a.pts, a.over !== false, zones, st));
       }
+    }
+    sprayOk(p) { return this.regions.some(([W, H]) => inRegion(p, W, H)); }
+    driveOks() {
+      const grown = this.map.zones.map(z => offsetPoly(z.pts, 0.3)).filter(Boolean);
+      const areas = this.map.areas.map(a => offsetPoly(a.pts, 0.3)).filter(Boolean);
+      const free = q => !grown.some(g => pointInPoly(q, g));
+      return [q => free(q) && areas.some(g => pointInPoly(q, g)), free];
     }
 
     mapLL() {
       const ll = this.frame.toLL, m = this.map;
       return {
-        areas: m.areas.map(a => ({ id: a.id, name: a.name, pts: a.pts.map(ll) })),
-        zones: m.zones.map(z => ({ id: z.id, name: z.name, pts: z.pts.map(ll) })),
+        areas: m.areas.map(a => ({ id: a.id, name: a.name, over: a.over !== false, pts: a.pts.map(ll) })),
+        zones: m.zones.map(z => ({ id: z.id, name: z.name, over: z.over !== false, pts: z.pts.map(ll) })),
         park: m.park ? ll(m.park) : null,
         lanes: this.lanes.map(l => l.map(ll)),
-        hose_needed: Math.ceil(this.hoseNeeded()),
+        lane_kind: this.laneKind.slice(),
         hose_by_pattern: Object.fromEntries(PATTERNS.map(p => [p, Math.ceil(this.hoseNeeded(p))])),
+        hose_needed: Math.ceil(this.hoseNeeded()),
+        skipped_m: Math.round(this.skipped.reduce((t, L) => t + dist(L.a, L.b), 0) * 10) / 10,
+        lanes_m: Math.round(this.lanes.reduce((t, [a, b]) => t + dist(a, b), 0) * 10) / 10,
         settings: { ...m.settings },
       };
     }
@@ -1570,7 +1776,7 @@ body.sim #top{padding-top:6px}
           while (!id || mine.has(id) || (used.has(id) && !keep.has(id))) id = prefix + this.nextZone++;
           mine.add(id);
           const name = String((z && z.name) || '').trim().slice(0, 60) || label + ' ' + (i + 1);
-          return { id, name, pts: poly(z && z.pts, name) };
+          return { id, name, over: !(z && z.over === false), pts: poly(z && z.pts, name) };
         });
       };
       if ('area' in body) body = { ...body, areas: body.area ? [{ name: 'Rasenfläche', pts: body.area }] : [] };
@@ -1668,7 +1874,8 @@ body.sim #top{padding-top:6px}
       const s = this.path[this.seg];
       if (!s) return [0, 0];
       const toEnd = dist(this.p, s.b);
-      if (toEnd < 0.15) {
+      const l0 = dist(s.a, s.b) || 1, t0 = ((this.p[0] - s.a[0]) * (s.b[0] - s.a[0]) + (this.p[1] - s.a[1]) * (s.b[1] - s.a[1])) / (l0 * l0);
+      if (toEnd < 0.15 || (t0 >= 1 && toEnd < 0.6)) { // erreicht oder schon vorbei (kurze Bogenstücke)
         this.seg++;
         if (this.seg >= this.path.length) {
           if (s.home) { this.mode = 'idle'; this.path = []; this.log('info', 'In der Parkposition angekommen.'); }
@@ -1684,7 +1891,7 @@ body.sim #top{padding-top:6px}
       // back = rückwärts fahren (Heck voraus, ohne Wenden): so rollt die Trommel den Schlauch auf
       const facing = s.back ? this.th + Math.PI : this.th;
       const err = wrap(Math.atan2(tgt[1] - this.p[1], tgt[0] - this.p[0]) - facing);
-      const vmax = s.spray ? this.laneSpeeds[s.lane] : 0.5;
+      const vmax = s.spray && !s.transit ? this.laneSpeeds[s.lane] : 0.5;
       if (Math.abs(err) > 0.6) return [0, Math.sign(err) * 1.0]; // auf der Stelle drehen
       return [(s.back ? -1 : 1) * vmax * Math.min(1, toEnd / 0.4 + 0.3), err * 2.5];
     }
@@ -1706,7 +1913,7 @@ body.sim #top{padding-top:6px}
       if (this.rtk !== 'fixed') return err('RTK-Fix verloren: angehalten, Ventil zu.');
       if (this.tension > 0.85) return err('Schlauchzug zu hoch (Schlauch hängt fest): angehalten.');
       const s = this.path[this.seg];
-      const area = s && s.spray ? this.laneArea[s.lane] : null;
+      const area = s && s.spray && !s.transit ? this.laneArea[s.lane] : null;
       if (area && !pointInPoly(this.p, area) && distToPoly(this.p, area) > 0.5)
         return err('Geofence: Roboter außerhalb der Rasenfläche.');
       if (m === 'running' && this.batt < 15) this.goHome('Akku schwach, fahre zur Parkposition.');
@@ -1902,7 +2109,7 @@ map.on('dragstart', () => { if (follow) { follow = false; $('#follow').setAttrib
 
 // bewässerte Spur
 let wetLine = null;
-function wetWeight() { return Math.max(3, ((mapData && mapData.settings.spacing) || 3) / metersPerPixel()); }
+function wetWeight() { return Math.max(3, 2 * ((mapData && mapData.settings.throw) || 1.5) / metersPerPixel()); }
 map.on('zoomend', () => layers.wet.eachLayer(l => l.setStyle({ weight: wetWeight() })));
 
 // ---------- Zustand ----------
@@ -2160,6 +2367,7 @@ function renderZones() {
     const li = document.createElement('li');
     const name = document.createElement('span');
     name.innerHTML = `<i class="dot ${z.kind}"></i>`; name.append(z.name);
+    if (z.over === false) { const t = document.createElement('small'); t.className = 'noover'; t.textContent = ' nicht überspritzen'; name.append(t); }
     const b = document.createElement('button'); b.textContent = 'Löschen';
     b.onclick = () => {
       if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Wirklich?'; setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Löschen'; }, 3000); return; }
@@ -2176,6 +2384,9 @@ function renderSettings() {
   $('#s-spacing').value = mapData.settings.spacing;
   $('#s-margin').value = mapData.settings.margin;
   $('#s-hose').value = mapData.settings.hose;
+  $('#s-throw').value = mapData.settings.throw;
+  $('#s-hradius').value = mapData.settings.hose_radius;
+  spray.setRadius(+mapData.settings.throw || 1.8);
   const need = mapData.hose_needed || 0, by = mapData.hose_by_pattern || {}, pat = mapData.settings.pattern;
   document.querySelectorAll('#s-pattern button').forEach(b => {
     b.setAttribute('aria-pressed', String(b.dataset.p === pat));
@@ -2184,15 +2395,19 @@ function renderSettings() {
   $('#s-pattern-info').textContent = pat === 'comb'
     ? 'Standard: Jede Bahn vorwärts hin und rückwärts auf dem Schlauch zurück, ohne zu wenden. Dabei rollt die Trommel auf, gesprengt wird in beide Richtungen.'
     : 'Bahn für Bahn im Zickzack. Der Schlauch bleibt auf dem ganzen Weg liegen, bis der Roboter rückwärts heimfährt und ihn aufrollt.';
-  $('#s-need').textContent = `${mapData.lanes.length} Bahnen, diese Route braucht ${need} m Schlauch`
-    + (need > mapData.settings.hose ? ', mehr als auf der Trommel ist.' : '.');
+  const edges = (mapData.lane_kind || []).filter(k => k === 'edge').length;
+  const miss = mapData.skipped_m || 0, tot = mapData.lanes_m || 0;
+  $('#s-need').textContent = `${mapData.lanes.length - edges} Bahnen und ${edges} Randbahnen, die Route braucht ${need} m Schlauch`
+    + (need > mapData.settings.hose ? ', mehr als auf der Trommel ist.' : '.')
+    + (miss > 0 ? ` ${Math.round(miss)} m Bahn (${Math.round(100 * miss / (tot || 1))} %) sind mit ${mapData.settings.hose} m Schlauch nicht erreichbar.` : '')
+    + ' Schlauch wird nur in Bögen von mindestens ' + fmt(mapData.settings.hose_radius) + ' m gelegt.';
 }
 $('#s-pattern').onclick = e => {
   const b = e.target.closest('button'); if (!b || !mapData || b.dataset.p === mapData.settings.pattern) return;
   if (state && ['running', 'returning', 'paused'].includes(state.mode)) return toast('Erst die laufende Mission beenden.');
   call('PUT', '/api/settings', { pattern: b.dataset.p }).then(m => toast(`Fahrmuster: ${b.firstChild.textContent}, ${m.hose_needed} m Schlauch.`));
 };
-$('#s-save').onclick = () => call('PUT', '/api/settings', { spacing: +$('#s-spacing').value, margin: +$('#s-margin').value, hose: +$('#s-hose').value })
+$('#s-save').onclick = () => call('PUT', '/api/settings', { spacing: +$('#s-spacing').value, margin: +$('#s-margin').value, hose: +$('#s-hose').value, throw: +$('#s-throw').value, hose_radius: +$('#s-hradius').value })
   .then(m => toast(`${m.lanes.length} Bahnen berechnet.`));
 
 
@@ -2210,6 +2425,7 @@ function startEdit(kind, zone) {
   edit = {
     kind, id: kind !== 'park' && zone ? zone.id : null,
     name: zone ? zone.name : kind === 'zone' ? `Sperrzone ${mapData.zones.length + 1}` : kind === 'park' ? 'Parkplatz' : `Rasenfläche ${mapData.areas.length + 1}`,
+    over: zone ? zone.over !== false : true,
     pts: (src || []).map(p => p.slice()), sel: kind === 'park' ? (src ? 0 : -1) : src && src.length ? null : -1,
   };
   if (kind !== recKind) {
@@ -2288,12 +2504,14 @@ function renderEdit() {
   const b = $('#edit-btns');
   $('#rec-btns').hidden = true; b.hidden = false;
   b.innerHTML = `<input id="e-name" class="ename" maxlength="60" aria-label="Name" value="${esc(edit.name)}">`
+    + `<label class="eover"><input type="checkbox" id="e-over"${edit.over ? ' checked' : ''}> Grenze darf überspritzt werden <small>${edit.over ? 'lückenlos bis zum Rand' : 'kein Wasser über die Grenze, am Rand bleibt ein Streifen in Wurfweite trockener'}</small></label>`
     + `<button class="btn small" data-e="robot">${sel ? 'Auf Roboter' : 'Punkt am Roboter'}</button>`
     + `<button class="btn small" data-e="del"${sel ? '' : ' disabled'}>Punkt löschen</button>`
     + `<button class="btn small go" data-e="save"${n >= 3 ? '' : ' disabled'}>Speichern</button>`
     + '<button class="btn small" data-e="cancel">Abbrechen</button>';
 }
 $('#edit-btns').addEventListener('input', e => { if (e.target.id === 'e-name' && edit) edit.name = e.target.value; });
+$('#edit-btns').addEventListener('change', e => { if (e.target.id === 'e-over' && edit) { edit.over = e.target.checked; renderEdit(); } });
 $('#edit-btns').onclick = e => {
   const btn = e.target.closest('button'); if (!btn || !edit) return;
   const a = btn.dataset.e, sel = edit.sel != null && edit.sel >= 0;
@@ -2312,8 +2530,8 @@ $('#edit-btns').onclick = e => {
     const key = edit.kind === 'area' ? 'areas' : 'zones', list = mapData[key];
     const body = edit.kind === 'park' ? { park: edit.pts[0] } : {
       [key]: edit.id
-        ? list.map(z => z.id === edit.id ? { id: z.id, name: edit.name, pts: edit.pts } : z)
-        : [...list, { name: edit.name, pts: edit.pts }],
+        ? list.map(z => z.id === edit.id ? { id: z.id, name: edit.name, over: edit.over, pts: edit.pts } : z)
+        : [...list, { name: edit.name, over: edit.over, pts: edit.pts }],
     };
     call('PUT', '/api/shapes', body).then(m => { endEdit(); drawMap(m); toast(`Gespeichert, ${m.lanes.length} Bahnen berechnet.`); }).catch(() => {});
   }
@@ -2323,8 +2541,8 @@ $('#edit-btns').onclick = e => {
 const ring = pts => [...pts.map(([lat, lng]) => [lng, lat]), [pts[0][1], pts[0][0]]];
 function shapesOut() {
   const out = [];
-  mapData.areas.forEach(a => out.push({ kind: 'area', name: a.name, id: a.id, pts: a.pts }));
-  mapData.zones.forEach(z => out.push({ kind: 'zone', name: z.name, id: z.id, pts: z.pts }));
+  mapData.areas.forEach(a => out.push({ kind: 'area', name: a.name, id: a.id, over: a.over !== false, pts: a.pts }));
+  mapData.zones.forEach(z => out.push({ kind: 'zone', name: z.name, id: z.id, over: z.over !== false, pts: z.pts }));
   return out;
 }
 function download(name, type, text) {
@@ -2336,14 +2554,14 @@ function download(name, type, text) {
 const stamp = () => new Date().toISOString().slice(0, 10);
 $('#x-geojson').onclick = () => {
   if (!mapData) return;
-  const f = shapesOut().map(s => ({ type: 'Feature', properties: { kind: s.kind, name: s.name, ...(s.id ? { id: s.id } : {}) }, geometry: { type: 'Polygon', coordinates: [ring(s.pts)] } }));
+  const f = shapesOut().map(s => ({ type: 'Feature', properties: { kind: s.kind, name: s.name, overspray: s.over, ...(s.id ? { id: s.id } : {}) }, geometry: { type: 'Polygon', coordinates: [ring(s.pts)] } }));
   if (mapData.park) f.push({ type: 'Feature', properties: { kind: 'park', name: 'Parkplatz' }, geometry: { type: 'Point', coordinates: [mapData.park[1], mapData.park[0]] } });
   download(`rasensprenger-${stamp()}.geojson`, 'application/geo+json', JSON.stringify({ type: 'FeatureCollection', features: f }, null, 1));
 };
 $('#x-kml').onclick = () => {
   if (!mapData) return;
-  const data = k => `<ExtendedData><Data name="kind"><value>${k}</value></Data></ExtendedData>`;
-  const pm = shapesOut().map(s => `<Placemark><name>${esc(s.name)}</name>${data(s.kind)}<styleUrl>#${s.kind}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring(s.pts).map(c => c.join(',') + ',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`);
+  const data = (k, o) => `<ExtendedData><Data name="kind"><value>${k}</value></Data>${o == null ? '' : `<Data name="overspray"><value>${o}</value></Data>`}</ExtendedData>`;
+  const pm = shapesOut().map(s => `<Placemark><name>${esc(s.name)}</name>${data(s.kind, s.over)}<styleUrl>#${s.kind}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring(s.pts).map(c => c.join(',') + ',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`);
   if (mapData.park) pm.push(`<Placemark><name>Parkplatz</name>${data('park')}<Point><coordinates>${mapData.park[1]},${mapData.park[0]},0</coordinates></Point></Placemark>`);
   download(`rasensprenger-${stamp()}.kml`, 'application/vnd.google-earth.kml+xml',
     `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Rasensprenger</name>`
@@ -2364,11 +2582,14 @@ function parseShapes(text) {
     for (const pm of placemarks) {
       const nameEl = [...pm.children].find(c => c.localName === 'name');
       const name = nameEl ? nameEl.textContent.trim() : '';
-      let kind = null;
-      for (const d of pm.getElementsByTagName('Data')) if (d.getAttribute('name') === 'kind') kind = d.textContent.trim();
+      let kind = null, over;
+      for (const d of pm.getElementsByTagName('Data')) {
+        if (d.getAttribute('name') === 'kind') kind = d.textContent.trim();
+        if (d.getAttribute('name') === 'overspray') over = d.textContent.trim() !== 'false';
+      }
       for (const pg of pm.getElementsByTagName('Polygon')) {
         const outer = pg.getElementsByTagName('outerBoundaryIs')[0];
-        polys.push({ kind, name, pts: coords(outer && outer.getElementsByTagName('coordinates')[0]) });
+        polys.push({ kind, name, over, pts: coords(outer && outer.getElementsByTagName('coordinates')[0]) });
         for (const inner of pg.getElementsByTagName('innerBoundaryIs')) polys.push({ kind: 'zone', name: '', pts: coords(inner.getElementsByTagName('coordinates')[0]) });
       }
       for (const ls of pm.getElementsByTagName('LineString')) polys.push({ kind, name, pts: coords(ls.getElementsByTagName('coordinates')[0]) });
@@ -2380,8 +2601,8 @@ function parseShapes(text) {
     const ll = c => [+c[1], +c[0]];
     const geom = (g, props) => {
       if (!g) return;
-      const kind = props.kind || null, name = props.name || props.Name || '';
-      if (g.type === 'Polygon') { polys.push({ kind, name, pts: g.coordinates[0].map(ll) }); g.coordinates.slice(1).forEach(h => polys.push({ kind: 'zone', name: '', pts: h.map(ll) })); }
+      const kind = props.kind || null, name = props.name || props.Name || '', over = props.overspray;
+      if (g.type === 'Polygon') { polys.push({ kind, name, over, pts: g.coordinates[0].map(ll) }); g.coordinates.slice(1).forEach(h => polys.push({ kind: 'zone', name: '', pts: h.map(ll) })); }
       else if (g.type === 'MultiPolygon') g.coordinates.forEach(pg => geom({ type: 'Polygon', coordinates: pg }, props));
       else if (g.type === 'LineString') polys.push({ kind, name, pts: g.coordinates.map(ll) });
       else if (g.type === 'Point') points.push({ kind, name, p: ll(g.coordinates) });
@@ -2407,8 +2628,8 @@ function parseShapes(text) {
   const inside = (q, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a[0] > q[0]) !== (b[0] > q[0]) && q[1] < (b[1] - a[1]) * (q[0] - a[0]) / (b[0] - a[0]) + a[1]) c = !c; } return c; };
   const flagged = clean.some(p => p.kind === 'area');
   const isArea = p => p.kind ? p.kind === 'area' : !flagged && !clean.some(o => o !== p && size(o.pts) > size(p.pts) && inside(p.pts[0], o.pts));
-  const areas = clean.filter(isArea).map((p, i) => ({ name: p.name || `Rasenfläche ${i + 1}`, pts: p.pts }));
-  const zones = clean.filter(p => !isArea(p)).map((p, i) => ({ name: p.name || `Sperrzone ${i + 1}`, pts: p.pts }));
+  const areas = clean.filter(isArea).map((p, i) => ({ name: p.name || `Rasenfläche ${i + 1}`, over: p.over !== false, pts: p.pts }));
+  const zones = clean.filter(p => !isArea(p)).map((p, i) => ({ name: p.name || `Sperrzone ${i + 1}`, over: p.over !== false, pts: p.pts }));
   if (!areas.length) throw new Error('Keine Rasenfläche in der Datei gefunden.');
   const park = points.find(p => p.kind === 'park') || points.find(p => /park/i.test(p.name || ''));
   return { areas, areaM2: areas.reduce((t, a) => t + size(a.pts), 0), zones, park: park ? park.p : undefined };
