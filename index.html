@@ -854,6 +854,8 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
   #stats>div{padding:6px 10px}
   #p-status h3{grid-column:2;margin:0}
   #log{grid-column:2;overflow-y:auto}
+  #p-status,#p-status[hidden]{grid-template-rows:auto minmax(0,1fr) auto}
+  #upd{grid-column:2}
   .hint{display:block}
   #panels h2{display:block}
   .arrow{--a:76px}
@@ -918,6 +920,11 @@ body.sim #top{padding-top:6px}
 #edit-btns .eover input{width:22px;height:22px}
 #edit-btns .eover small{flex:1 1 100%;color:var(--muted,#5b6b63);font-size:13px}
 .list .noover{color:#a3110d;font-size:12px}
+.upd{margin-top:12px}
+.upd[hidden]{display:none}
+.upd summary .small{font-weight:400;margin-left:6px}
+#upd-log{max-height:180px;overflow:auto;background:#0e2a20;color:#d6efe2;font-size:12px;padding:8px;border-radius:8px;white-space:pre-wrap;margin:6px 0 0}
+#upd-log[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -1048,6 +1055,15 @@ body.sim #top{padding-top:6px}
         <dl class="stats" id="stats"></dl>
         <h3>Meldungen</h3>
         <ul class="log" id="log"></ul>
+        <details class="box upd" id="upd" hidden>
+          <summary>Software <span id="upd-ver" class="small"></span></summary>
+          <p class="small" id="upd-info"></p>
+          <div class="btnrow">
+            <button class="btn small" id="upd-check">Nach Updates suchen</button>
+            <button class="btn small go" id="upd-start" disabled>Update installieren</button>
+          </div>
+          <pre id="upd-log" hidden></pre>
+        </details>
       </section>
     </main>
 
@@ -1591,6 +1607,7 @@ body.sim #top{padding-top:6px}
         this.map.areas = this.map.areas.filter(a => a.id !== id);
         this.replan(); return this.mapChanged();
       }
+      if (key === 'GET /api/update') return { supported: false };
       if (key === 'GET /api/schedule') return this.scheduleOut();
       if (key === 'PUT /api/schedule') {
         const s = body || {};
@@ -2790,6 +2807,55 @@ function simCall(o) {
   if (o.action) api.sim.simAction(o.action);
 }
 
+// ---------- Software-Update (Knopf startet deploy/update.sh auf dem Pi) ----------
+let upd = null, updPoll = null, updFrom = null;
+const dateStr = iso => iso ? new Date(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+function renderUpd(check) {
+  const box = $('#upd');
+  if (!upd || !upd.supported) { box.hidden = true; return; }
+  box.hidden = false;
+  $('#upd-ver').textContent = upd.commit ? `${upd.commit} vom ${dateStr(upd.date)}` : '';
+  const busy = upd.running;
+  let info = upd.subject ? `Läuft: „${upd.subject}“. ` : '';
+  if (!upd.ready) info += `Der Knopf ist auf dem Pi noch nicht eingerichtet. Einmal im Terminal ausführen: ${upd.setup}`;
+  else if (busy) info += 'Update läuft … Die App startet danach neu und lädt sich selbst.';
+  else if (check && check.ok === false) info += check.error;
+  else if (check && check.behind) info += `${check.behind} neue Änderung${check.behind === 1 ? '' : 'en'} auf GitHub: ` + check.new.map(t => t.replace(/^\w+ /, '')).join('; ');
+  else if (check) info += 'Schon aktuell.';
+  else if (upd.result && upd.result !== 'success') info += 'Das letzte Update ist fehlgeschlagen, es läuft der alte Stand (siehe Protokoll).';
+  $('#upd-info').textContent = info;
+  $('#upd-check').disabled = busy;
+  $('#upd-start').disabled = busy || !upd.ready || !(check && check.behind);
+  const log = upd.log || [];
+  $('#upd-log').hidden = !log.length;
+  $('#upd-log').textContent = log.join('\n');
+}
+async function loadUpd(check) {
+  try { upd = await api.req('GET', '/api/update'); } catch (_) { return false; }
+  renderUpd(check);
+  return true;
+}
+$('#upd-check').onclick = async () => {
+  $('#upd-check').disabled = true; $('#upd-info').textContent = 'Frage GitHub …';
+  const c = await call('POST', '/api/update/check').catch(() => null);
+  await loadUpd(c || { ok: false, error: 'Prüfung fehlgeschlagen.' });
+};
+$('#upd-start').onclick = async () => {
+  if (state && !['idle', 'error', 'estop'].includes(state.mode)) return toast('Erst Mission beenden, dann aktualisieren.');
+  const r = await call('POST', '/api/update/start').catch(() => null);
+  if (!r) return;
+  toast('Update gestartet.');
+  updFrom = upd && upd.commit;
+  upd.running = true; renderUpd();
+  clearInterval(updPoll);
+  updPoll = setInterval(async () => {
+    const ok = await loadUpd();
+    if (!ok) { $('#upd-info').textContent = 'App startet neu …'; return; }
+    if (upd.commit && updFrom && upd.commit !== updFrom) { clearInterval(updPoll); toast('Neue Version läuft, lade neu …'); setTimeout(() => location.reload(), 1200); }
+    else if (!upd.running) { clearInterval(updPoll); renderUpd(); }
+  }, 2000);
+};
+
 // ---------- Hintergrundkarte ----------
 function loadScript(src) {
   return new Promise((ok, fail) => {
@@ -2834,6 +2900,7 @@ async function init() {
     if (SIM) $('#map').style.background = '#4f7a45';
     if (!mapData) drawMap(await api.req('GET', '/api/map'));
     fillSchedule(await api.req('GET', '/api/schedule'));
+    loadUpd();
   } catch (e) {
     toast('Server nicht erreichbar.');
     setTimeout(init, 4000);
