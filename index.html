@@ -1319,34 +1319,65 @@ body.sim #top{padding-top:6px}
     if (Math.abs(tmp) <= 1) { const p = mod(TAU - Math.acos(tmp)), t = mod(-a - Math.atan2(ca - cb, d + sa - sb) + p / 2); out.push(['LRL', [t, p, mod(mod(b) - a - t + p)]]); }
     return out.map(([w, v]) => [(v[0] + v[1] + v[2]) * R, w, v]).sort((x, y) => x[0] - y[0]);
   }
-  function dubinsSample(p0, h0, word, v, R, step = 0.25) {
+  function dubinsSample(p0, h0, word, v, R, step = 0.25, ok = null) {
     let x = p0[0], y = p0[1], h = h0;
     const pts = [];
     for (let s = 0; s < 3; s++) {
-      const L = v[s] * R, n = Math.max(1, Math.ceil(L / step)), ds = L / n;
+      const L = v[s] * R, n = Math.max(1, Math.ceil(L / step)), ds = L / n, k = word[s] === 'L' ? 1 : -1;
       for (let i = 0; i < n; i++) {
         if (word[s] === 'S') { x += ds * Math.cos(h); y += ds * Math.sin(h); }
-        else {
-          const k = word[s] === 'L' ? 1 : -1, dh = k * ds / R;
-          x += R * k * (Math.sin(h + dh) - Math.sin(h)); y += R * k * (-Math.cos(h + dh) + Math.cos(h)); h += dh;
-        }
+        else { const dh = k * ds / R; x += R * k * (Math.sin(h + dh) - Math.sin(h)); y += R * k * (-Math.cos(h + dh) + Math.cos(h)); h += dh; }
+        if (ok && !ok([x, y])) return null;
         pts.push([x, y, h]);
       }
     }
     return pts;
   }
   function smoothPath(p0, h0, p1, h1, R, oks = []) {
-    const cands = dubinsWords(p0, h0, p1, h1, R).map(([, w, v]) => dubinsSample(p0, h0, w, v, R));
-    if (!cands.length) return [[[p1[0], p1[1], h1]], oks.length];
+    const words = dubinsWords(p0, h0, p1, h1, R);
+    if (!words.length) return [[[p1[0], p1[1], h1]], oks.length];
     for (let j = 0; j < oks.length; j++)
-      for (const pts of cands) if (pts.every(q => oks[j](q))) return [pts, j];
-    return [cands[0], oks.length];
+      for (const [, w, v] of words) { const pts = dubinsSample(p0, h0, w, v, R, 0.25, oks[j]); if (pts) return [pts, j]; }
+    return [dubinsSample(p0, h0, words[0][1], words[0][2], R), oks.length];
   }
   const dubinsLen = (p0, h0, p1, h1, R) => { const w = dubinsWords(p0, h0, p1, h1, R); return w.length ? w[0][0] : Infinity; };
 
   // ---------- Fahrplan einer Mission (wie planner.plan_mission) ----------
-  function planMission(lanesIn, start, heading, s, pattern, sprayOk, driveOks, hoseMax, hoseStart, obstacles) {
+  // Vorwärtswege (dort liegt der Schlauch) nur in der Fläche und nie über Sperrzonen; außerhalb nur
+  // vom Parkplatz außerhalb bzw. zwischen getrennten Flächen. Am Anschluss Startrichtung frei.
+  function planMission(lanesIn, start, heading, s, pattern, sprayOk, areas, zones, hoseMax, hoseStart) {
     const R = Math.max(0.1, +(s.hose_radius || 1.2)) * 1.06;
+    const grown = zones.map(z => offsetPoly(z, 0.3)).filter(Boolean);
+    const areaOfExact = q => { for (let n = 0; n < areas.length; n++) if (pointInPoly(q, areas[n]) || distToPoly(q, areas[n]) < 0.05) return n; return -1; };
+    const CELL = 0.1;
+    const allp = [...areas.flat(), ...grown.flat(), start, ...(hoseStart || [])];
+    const x0 = Math.min(...allp.map(p => p[0])) - 3 * R - 2, y0 = Math.min(...allp.map(p => p[1])) - 3 * R - 2;
+    const nx = Math.floor((Math.max(...allp.map(p => p[0])) + 3 * R + 2 - x0) / CELL) + 1;
+    const ny = Math.floor((Math.max(...allp.map(p => p[1])) + 3 * R + 2 - y0) / CELL) + 1;
+    let grid = null;
+    if (nx * ny <= 4e6) {
+      grid = new Int8Array(nx * ny).fill(-1);
+      const fillRows = (poly, val) => {
+        for (let iy = 0; iy < ny; iy++) {
+          const y = y0 + (iy + 0.5) * CELL;
+          for (const [xa, xb] of rowCuts(poly, y))
+            for (let ix = Math.max(0, Math.floor((xa - x0) / CELL)); ix < Math.min(nx, Math.floor((xb - x0) / CELL) + 1); ix++) grid[iy * nx + ix] = val;
+        }
+      };
+      areas.forEach((a, n) => fillRows(a, n));
+      grown.forEach(g => fillRows(g, -2));
+    }
+    const cell = q => {
+      const ix = Math.floor((q[0] - x0) / CELL), iy = Math.floor((q[1] - y0) / CELL);
+      return !grid || ix < 0 || iy < 0 || ix >= nx || iy >= ny ? null : grid[iy * nx + ix];
+    };
+    const free = q => { const c = cell(q); return c !== null ? c !== -2 : !grown.some(g => pointInPoly(q, g)); };
+    const areaOf = q => { const c = cell(q); return c !== null ? (c >= 0 ? c : -1) : (free(q) ? areaOfExact(q) : -1); };
+    const inside = q => { const c = cell(q); return c !== null ? c >= 0 : free(q) && areaOfExact(q) >= 0; };
+    const vias = [];
+    areas.forEach(a => (offsetPoly(a, -(R + 0.4)) || []).forEach(v => { if (inside(v)) vias.push(v); }));
+    zones.forEach(z => (offsetPoly(z, R + 0.7) || []).forEach(v => { if (free(v)) vias.push(v); }));
+
     const hs = (hoseStart || []).map(p => [p[0], p[1]]);
     const trail = hs.map((p, n) => {
       const [q, r] = n ? [hs[n - 1], p] : [p, hs[1] || start];
@@ -1360,7 +1391,6 @@ body.sim #top{padding-top:6px}
     const lanes = lanesIn.map((L, n) => ({ ...L, orig: n }));
     let todo = lanes.map((_, i) => i);
     const limit = hoseMax != null && pattern === 'comb';
-    const zoneRings = obstacles.map(o => offsetPoly(o.test, R + 0.4)).filter(Boolean);
     const emit = (pts, lane, back = false, transit = true) => {
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = [pts[i][0], pts[i][1]], b = [pts[i + 1][0], pts[i + 1][1]];
@@ -1372,36 +1402,35 @@ body.sim #top{padding-top:6px}
       }
     };
     const push = pts => pts.forEach(q => { cum.push(cum[cum.length - 1] + dist(trail[trail.length - 1], q)); trail.push(q); });
-    const connect = (P, a, h, strict) => {
-      let [arc, lvl] = smoothPath(P, P[2], a, h, R, driveOks);
-      if (lvl < driveOks.length || !driveOks.length) return arc;
-      if (strict) return null;
-      let best = null;
-      for (const z of zoneRings) for (const v of z) for (let n = 0; n < 8; n++) {
+    const arcOk = (P, hP, a, h, ok) => { const [arc, lvl] = smoothPath(P, hP, a, h, R, [ok]); return lvl === 0 ? arc : null; };
+    const connect = (P, hP, a, h, mode) => {
+      if (mode === 'direct') return arcOk(P, hP, a, h, inside);
+      let ok = inside;
+      if (mode === 'outside') {
+        if (areaOf(P) >= 0 && areaOf(P) === areaOf(a)) return null;
+        ok = free;
+        const arc = arcOk(P, hP, a, h, ok);
+        if (arc) return arc;
+      }
+      const tries = [];
+      for (const v of vias) for (let n = 0; n < 8; n++) {
         const hv = n * TAU / 8;
-        const [a1, l1] = smoothPath(P, P[2], v, hv, R, driveOks);
-        if (l1 >= driveOks.length) continue;
-        const [a2, l2] = smoothPath(v, hv, a, h, R, driveOks);
-        if (l2 >= driveOks.length) continue;
-        if (!best || a1.length + a2.length < best[0]) best = [a1.length + a2.length, a1.concat(a2)];
+        tries.push([dubinsLen(P, hP, v, hv, R) + dubinsLen(v, hv, a, h, R), v, hv]);
       }
-      if (best) return best[1];
-      const way = route(P, a, obstacles);
-      if (way.length > 2) {
-        arc = []; let q = P;
-        for (let j = 1; j < way.length; j++) {
-          const tgt = way[j], hh = j === way.length - 1 ? h : Math.atan2(way[j + 1][1] - tgt[1], way[j + 1][0] - tgt[0]);
-          const [part] = smoothPath(q, q[2], tgt, hh, R, driveOks);
-          arc = arc.concat(part); q = part[part.length - 1];
-        }
+      tries.sort((x, y) => x[0] - y[0]);
+      for (const [, v, hv] of tries.slice(0, 40)) {
+        const a1 = arcOk(P, hP, v, hv, ok);
+        if (!a1) continue;
+        const a2 = arcOk(v, hv, a, h, ok);
+        if (a2) return a1.concat(a2);
       }
-      return arc;
+      return null;
     };
     const choose = candLanes => {
       const cands = [trail.length - 1];
       let last = cum[cum.length - 1];
       for (let k = trail.length - 2; k >= 0; k--) {
-        if (last - cum[k] >= 1.0) { cands.push(k); last = cum[k]; }
+        if (last - cum[k] >= 1.0 || k === 0) { cands.push(k); last = cum[k]; }
         if (cum[cum.length - 1] - cum[k] > 40) break;
       }
       const opts = [];
@@ -1410,24 +1439,28 @@ body.sim #top{padding-top:6px}
         for (const [a, b] of [[L.a, L.b], [L.b, L.a]]) {
           const h = Math.atan2(b[1] - a[1], b[0] - a[0]), ln = dist(a, b);
           for (const k of cands) {
-            const P = trail[k], dl = dubinsLen(P, P[2], a, h, R);
-            if (limit && cum[k] + dl + ln > hoseMax) continue;
-            const rev = cum[cum.length - 1] - cum[k];
-            opts.push([pattern === 'comb' ? rev + dl + (cum[k] + dl) : dl + 20 * rev, i, a, b, h, k, ln]);
+            const P = trail[k];
+            const heads = [P[2]].concat(cum[k] < 0.05 ? Array.from({ length: 16 }, (_, n) => n * TAU / 16) : []);
+            for (const hP of heads) {
+              const dl = dubinsLen(P, hP, a, h, R);
+              if (limit && cum[k] + dl + ln > hoseMax) continue;
+              const rev = cum[cum.length - 1] - cum[k];
+              opts.push([pattern === 'comb' ? rev + dl + (cum[k] + dl) : dl + 20 * rev, i, a, b, h, k, ln, hP]);
+            }
           }
         }
       }
       opts.sort((x, y) => x[0] - y[0]);
-      let strict = true;
-      for (const o of [...opts.slice(0, 60), null, ...opts.slice(0, 5)]) {
-        if (o === null) { strict = false; continue; }
-        const [, i, a, b, h, k, ln] = o;
-        const arc = connect(trail[k], a, h, strict);
-        if (!arc) continue;
-        let la = 0;
-        arc.forEach((q, n) => { la += dist(n ? arc[n - 1] : trail[k], q); });
-        if (limit && cum[k] + la + ln > hoseMax + 0.05) continue;
-        return [i, a, b, h, k, arc];
+      for (const [mode, n] of [['direct', 50], ['via', 6], ['outside', 6]]) {
+        for (const o of opts.slice(0, n)) {
+          const [, i, a, b, h, k, ln, hP] = o;
+          const arc = connect(trail[k], hP, a, h, mode);
+          if (!arc) continue;
+          let la = 0;
+          arc.forEach((q, m) => { la += dist(m ? arc[m - 1] : trail[k], q); });
+          if (limit && cum[k] + la + ln > hoseMax + 0.05) continue;
+          return [i, a, b, h, k, arc, hP];
+        }
       }
       return null;
     };
@@ -1436,7 +1469,6 @@ body.sim #top{padding-top:6px}
       const near = todo.slice().sort((x, y) => Math.min(dist(cur, lanes[x].a), dist(cur, lanes[x].b)) - Math.min(dist(cur, lanes[y].a), dist(cur, lanes[y].b))).slice(0, 6);
       const ch = choose(near) || (near.length < todo.length ? choose(todo) : null);
       if (!ch) {
-        // nichts erreichbar: lange Bahnen halbieren (von beiden Enden anfahren), kurze auslassen
         const nxt = [];
         for (const i of todo) {
           const L = lanes[i];
@@ -1449,13 +1481,15 @@ body.sim #top{padding-top:6px}
         todo = nxt;
         continue;
       }
-      const [i, a, b, h, k, arc] = ch;
+      const [i, a, b, h, k, arc, hP] = ch;
       todo.splice(todo.indexOf(i), 1);
       const id = lanes[i].orig;
       if (k < trail.length - 1) {
         emit(trail.slice(k).reverse(), id, true);
         trail.length = k + 1; cum.length = k + 1;
       }
+      const P = trail[trail.length - 1];
+      if (Math.abs(wrap(hP - P[2])) > 1e-6) trail[trail.length - 1] = [P[0], P[1], hP];
       emit([trail[trail.length - 1], ...arc], id);
       push(arc);
       const lanePts = [[a[0], a[1], h], [b[0], b[1], h]];
@@ -1642,9 +1676,8 @@ body.sim #top{padding-top:6px}
         const c = this.lanes.reduce((s, [a, b]) => [s[0] + a[0] + b[0], s[1] + a[1] + b[1]], [0, 0]).map(v => v / (2 * this.lanes.length));
         heading = Math.atan2(c[1] - from[1], c[0] - from[0]);
       }
-      const obst = obstaclesFor(this.map.zones.map(z => z.pts), Math.max(this.map.settings.margin, 0.3));
       const [path, skipped] = planMission(this.lanes.map(([a, b]) => ({ a, b })), from, heading, this.map.settings, pattern,
-        p => this.sprayOk(p), this.driveOks(), +this.map.settings.hose, hoseStart, obst);
+        p => this.sprayOk(p), this.map.areas.map(a => a.pts), this.map.zones.map(z => z.pts), +this.map.settings.hose, hoseStart);
       this.skipped = skipped;
       return path;
     }
@@ -1727,25 +1760,22 @@ body.sim #top{padding-top:6px}
       }
     }
     sprayOk(p) { return this.regions.some(([W, H]) => inRegion(p, W, H)); }
-    driveOks() {
-      const grown = this.map.zones.map(z => offsetPoly(z.pts, 0.3)).filter(Boolean);
-      const areas = this.map.areas.map(a => offsetPoly(a.pts, 0.3)).filter(Boolean);
-      const free = q => !grown.some(g => pointInPoly(q, g));
-      return [q => free(q) && areas.some(g => pointInPoly(q, g)), free];
-    }
-
     mapLL() {
       const ll = this.frame.toLL, m = this.map;
+      // aktuelles Fahrmuster zuletzt rechnen: this.skipped gilt dafür
+      const by = {};
+      PATTERNS.slice().sort((p, q) => (p === m.settings.pattern) - (q === m.settings.pattern)).forEach(p => { by[p] = Math.ceil(this.hoseNeeded(p)); });
       return {
         areas: m.areas.map(a => ({ id: a.id, name: a.name, over: a.over !== false, pts: a.pts.map(ll) })),
         zones: m.zones.map(z => ({ id: z.id, name: z.name, over: z.over !== false, pts: z.pts.map(ll) })),
         park: m.park ? ll(m.park) : null,
         lanes: this.lanes.map(l => l.map(ll)),
         lane_kind: this.laneKind.slice(),
-        hose_by_pattern: Object.fromEntries(PATTERNS.map(p => [p, Math.ceil(this.hoseNeeded(p))])),
-        hose_needed: Math.ceil(this.hoseNeeded()),
+        hose_by_pattern: by,
+        hose_needed: by[m.settings.pattern] || 0,
         skipped_m: Math.round(this.skipped.reduce((t, L) => t + dist(L.a, L.b), 0) * 10) / 10,
         lanes_m: Math.round(this.lanes.reduce((t, [a, b]) => t + dist(a, b), 0) * 10) / 10,
+        skipped_lanes: this.skipped.map(L => [ll(L.a), ll(L.b)]),
         settings: { ...m.settings },
       };
     }
@@ -2085,6 +2115,8 @@ function drawMap(m) {
     L.polyline(l, { color: '#ffffff', weight: 2, opacity: 0.85, dashArray: '6 6', interactive: false }).addTo(layers.lanes);
     L.marker(l[0], { icon: L.divIcon({ className: 'lanenum', iconSize: [18, 14], html: String(i + 1) }), interactive: false }).addTo(layers.lanes);
   });
+  // mit Schlauchlänge, Grenze und Bogenradius nicht erreichbar: rot gestrichelt
+  (m.skipped_lanes || []).forEach(l => L.polyline(l, { color: '#e0302b', weight: 3, opacity: 0.9, dashArray: '3 6', interactive: false }).addTo(layers.lanes));
   if (parkMarker) parkMarker.remove();
   parkMarker = m.park && !(edit && edit.kind === 'park') ? L.marker(m.park, { icon: parkIcon, title: 'Parkposition' }).addTo(map) : null;
   renderZones(); renderSettings();
@@ -2399,7 +2431,7 @@ function renderSettings() {
   const miss = mapData.skipped_m || 0, tot = mapData.lanes_m || 0;
   $('#s-need').textContent = `${mapData.lanes.length - edges} Bahnen und ${edges} Randbahnen, die Route braucht ${need} m Schlauch`
     + (need > mapData.settings.hose ? ', mehr als auf der Trommel ist.' : '.')
-    + (miss > 0 ? ` ${Math.round(miss)} m Bahn (${Math.round(100 * miss / (tot || 1))} %) sind mit ${mapData.settings.hose} m Schlauch nicht erreichbar.` : '')
+    + (miss > 0 ? ` ${Math.round(miss)} m Bahn (${Math.round(100 * miss / (tot || 1))} %) sind mit ${mapData.settings.hose} m Schlauch, innerhalb der Grenze und ohne engere Bögen nicht erreichbar und werden ausgelassen (rot gestrichelt).` : '')
     + ' Schlauch wird nur in Bögen von mindestens ' + fmt(mapData.settings.hose_radius) + ' m gelegt.';
 }
 $('#s-pattern').onclick = e => {
