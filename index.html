@@ -1443,14 +1443,17 @@ body.sim #top{padding-top:6px}
 
     record({ action, kind, name }, fail) {
       if (action === 'start') {
-        if (['running', 'returning', 'estop', 'error'].includes(this.mode)) fail(409, 'Erst anhalten.');
         if (!['area', 'zone', 'park'].includes(kind)) fail(400, 'Art fehlt');
         if (kind === 'park') {
+          // geht auch im Fehler oder Not-Aus: der Roboter steht dann ohnehin
+          if (['running', 'returning', 'paused'].includes(this.mode)) fail(409, 'Erst anhalten.');
           if (this.rtk !== 'fixed') fail(409, 'Kein RTK-Fix.');
           this.map.park = this.p.slice(); this.trail = [this.p.slice()]; this.replan();
+          if (this.mode === 'error') this.mode = 'idle';
           this.log('info', 'Parkposition gespeichert.');
           return this.mapChanged();
         }
+        if (['running', 'returning', 'paused', 'estop', 'error'].includes(this.mode)) fail(409, 'Erst anhalten bzw. freigeben.');
         this.rec = { kind, pts: [this.p.slice()], active: true };
         this.mode = 'recording';
         this.log('info', kind === 'area' ? 'Einmessen Rasenfläche gestartet.' : 'Einmessen Sperrzone gestartet.');
