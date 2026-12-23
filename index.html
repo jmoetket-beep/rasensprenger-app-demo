@@ -908,6 +908,12 @@ body.sim #top{padding-top:6px}
 #edit-btns .ename{flex:1 1 100%;min-height:42px;border:1px solid var(--line);border-radius:10px;padding:0 10px;font-size:16px}
 .list li .acts{display:flex;gap:6px}
 .btnrow[hidden]{display:none}
+.parkicon.edit{width:36px;height:36px;font-size:18px;outline:3px solid #e0302b;cursor:grab}
+.list .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:middle}
+.list .dot.area{background:#74c365;border:1px solid #2e7d32}
+.list .dot.zone{background:#7a5a3a}
+.virt{margin-top:12px}
+.virt[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -956,6 +962,10 @@ body.sim #top{padding-top:6px}
         </div>
         <div class="seg speedseg" role="group" aria-label="Tempo"></div>
         <p class="small hint">Links lenken, rechts Gas. Loslassen stoppt sofort, rückwärts lenkt wie beim Auto. Am PC gehen auch die Pfeiltasten.</p>
+        <div class="box virt" id="virt" hidden>
+          <p class="small" id="virt-info"></p>
+          <button class="btn small wide" id="virt-btn"></button>
+        </div>
       </section>
 
       <section class="panel" id="p-rec" hidden>
@@ -981,7 +991,7 @@ body.sim #top{padding-top:6px}
         <div class="seg speedseg" role="group" aria-label="Tempo"></div>
         <div class="btnrow" id="rec-btns"></div>
         <details class="box">
-          <summary>Bahnen, Schlauch und Sperrzonen</summary>
+          <summary>Flächen, Bahnen und Schlauch</summary>
           <p class="lbl">Fahrmuster</p>
           <div class="seg pattern" id="s-pattern" role="group" aria-label="Fahrmuster">
             <button data-p="comb" aria-pressed="false">Hin und zurück<small></small></button>
@@ -1000,7 +1010,7 @@ body.sim #top{padding-top:6px}
         <details class="box">
           <summary>Export und Import (GeoJSON, KML)</summary>
           <p class="small">Fläche, Sperrzonen und Parkplatz als Datei sichern oder aus Google Earth, QGIS oder geojson.io übernehmen.
-            Beim Import wird die größte Fläche zur Rasenfläche, alle anderen werden Sperrzonen.</p>
+            Beim Import werden Flächen, die in einer anderen liegen, zu Sperrzonen, alle übrigen zu Rasenflächen.</p>
           <div class="btnrow">
             <button class="btn small" id="x-geojson">GeoJSON</button>
             <button class="btn small" id="x-kml">KML</button>
@@ -1264,7 +1274,7 @@ body.sim #top{padding-top:6px}
       this.clock = now.getTime(); // Simulationszeit (ms)
 
       this.map = {
-        area: DEMO.area.slice(),
+        areas: [{ id: 'a1', name: 'Rasenfläche', pts: DEMO.area.slice() }],
         zones: DEMO.zones.map((z, i) => ({ id: 'z' + (i + 1), name: z.name, pts: z.pts })),
         park: DEMO.park.slice(),
         settings: { spacing: 3, margin: 0.6, hose: 150, pattern: 'comb' },
@@ -1317,6 +1327,7 @@ body.sim #top{padding-top:6px}
       if (method === 'DELETE' && path.startsWith('/api/zones/')) {
         const id = path.split('/').pop();
         this.map.zones = this.map.zones.filter(z => z.id !== id);
+        this.map.areas = this.map.areas.filter(a => a.id !== id);
         this.replan(); return this.mapChanged();
       }
       if (key === 'GET /api/schedule') return this.scheduleOut();
@@ -1445,7 +1456,7 @@ body.sim #top{padding-top:6px}
     }
 
     cannotStart() {
-      if (!this.map.area) return 'Keine Rasenfläche eingemessen.';
+      if (!this.map.areas.length) return 'Keine Rasenfläche eingemessen.';
       if (!this.map.park) return 'Keine Parkposition gespeichert.';
       if (!this.lanes.length) return 'Keine Bahnen berechnet.';
       if (this.rtk !== 'fixed') return 'Kein RTK-Fix.';
@@ -1494,8 +1505,9 @@ body.sim #top{padding-top:6px}
       if (action === 'save') {
         if (this.rec.pts.length < 3) fail(400, 'Zu wenige Punkte, bitte länger fahren.');
         const pts = this.rec.pts;
-        if (this.rec.kind === 'area') this.map.area = pts;
-        else this.map.zones.push({ id: 'z' + this.nextZone++, name: (name || '').trim() || 'Sperrzone ' + (this.map.zones.length + 1), pts });
+        const n = this.nextZone++;
+        if (this.rec.kind === 'area') this.map.areas.push({ id: 'a' + n, name: (name || '').trim() || 'Rasenfläche ' + (this.map.areas.length + 1), pts });
+        else this.map.zones.push({ id: 'z' + n, name: (name || '').trim() || 'Sperrzone ' + (this.map.zones.length + 1), pts });
         this.log('info', this.rec.kind === 'area' ? 'Rasenfläche gespeichert.' : 'Sperrzone gespeichert.');
         this.rec = null; if (this.mode === 'recording') this.mode = 'idle';
         this.replan(); return this.mapChanged();
@@ -1505,13 +1517,24 @@ body.sim #top{padding-top:6px}
 
     replan() {
       const m = this.map;
-      this.lanes = m.area ? planLanes(m.area, m.zones.map(z => z.pts), m.settings.spacing, m.settings.margin, m.park) : [];
+      // alle Rasenflächen, ab dem Parkplatz immer die nächste zuerst (wie Robot.replan)
+      const zones = m.zones.map(z => z.pts), todo = m.areas.filter(a => a.pts.length >= 3);
+      this.lanes = []; this.laneArea = [];
+      let cur = m.park;
+      while (todo.length) {
+        const near = a => cur ? Math.min(...a.pts.map(p => dist(cur, p))) : 0;
+        const a = todo.reduce((b, x) => near(x) < near(b) ? x : b, todo[0]);
+        todo.splice(todo.indexOf(a), 1);
+        const lanes = planLanes(a.pts, zones, m.settings.spacing, m.settings.margin, cur);
+        this.lanes.push(...lanes); lanes.forEach(() => this.laneArea.push(a.pts));
+        if (lanes.length) cur = lanes[lanes.length - 1][1];
+      }
     }
 
     mapLL() {
       const ll = this.frame.toLL, m = this.map;
       return {
-        area: m.area ? m.area.map(ll) : null,
+        areas: m.areas.map(a => ({ id: a.id, name: a.name, pts: a.pts.map(ll) })),
         zones: m.zones.map(z => ({ id: z.id, name: z.name, pts: z.pts.map(ll) })),
         park: m.park ? ll(m.park) : null,
         lanes: this.lanes.map(l => l.map(ll)),
@@ -1537,21 +1560,23 @@ body.sim #top{padding-top:6px}
         return pts;
       };
       const m = { ...this.map };
-      if ('area' in body) m.area = body.area ? poly(body.area, 'Rasenfläche') : null;
-      if ('zones' in body) {
-        if (!Array.isArray(body.zones)) fail(400, 'Sperrzonen: Liste erwartet');
-        const used = new Set();
-        let nxt = this.nextZone || 1;
-        m.zones = body.zones.map((z, i) => {
+      const used = new Set([...m.areas, ...m.zones].map(x => x.id));
+      const shapes = (items, prefix, label, keep) => {
+        if (!Array.isArray(items)) fail(400, label + ': Liste erwartet');
+        const mine = new Set();
+        return items.map((z, i) => {
           let id = String((z && z.id) || '').slice(0, 20);
-          while (!id || used.has(id)) id = 'z' + nxt++;
-          used.add(id);
-          const name = String((z && z.name) || '').trim().slice(0, 60) || 'Sperrzone ' + (i + 1);
+          if (!id.startsWith(prefix)) id = '';
+          while (!id || mine.has(id) || (used.has(id) && !keep.has(id))) id = prefix + this.nextZone++;
+          mine.add(id);
+          const name = String((z && z.name) || '').trim().slice(0, 60) || label + ' ' + (i + 1);
           return { id, name, pts: poly(z && z.pts, name) };
         });
-        this.nextZone = nxt;
-      }
-      if ('park' in body) { m.park = body.park ? point(body.park) : null; this.trail = [(m.park || this.p).slice()]; }
+      };
+      if ('area' in body) body = { ...body, areas: body.area ? [{ name: 'Rasenfläche', pts: body.area }] : [] };
+      if ('areas' in body) m.areas = shapes(body.areas, 'a', 'Rasenfläche', new Set(this.map.areas.map(a => a.id)));
+      if ('zones' in body) m.zones = shapes(body.zones, 'z', 'Sperrzone', new Set(this.map.zones.map(z => z.id)));
+      if ('park' in body) { m.park = body.park ? point(body.park) : null; this.trail = [(m.park && dist(m.park, this.p) < 0.5 ? m.park : this.p).slice()]; }
       this.map = m;
       this.replan();
       this.log('info', 'Karte gespeichert (eingezeichnet bzw. importiert).');
@@ -1681,7 +1706,8 @@ body.sim #top{padding-top:6px}
       if (this.rtk !== 'fixed') return err('RTK-Fix verloren: angehalten, Ventil zu.');
       if (this.tension > 0.85) return err('Schlauchzug zu hoch (Schlauch hängt fest): angehalten.');
       const s = this.path[this.seg];
-      if (s && s.spray && this.map.area && !pointInPoly(this.p, this.map.area) && distToPoly(this.p, this.map.area) > 0.5)
+      const area = s && s.spray ? this.laneArea[s.lane] : null;
+      if (area && !pointInPoly(this.p, area) && distToPoly(this.p, area) > 0.5)
         return err('Geofence: Roboter außerhalb der Rasenfläche.');
       if (m === 'running' && this.batt < 15) this.goHome('Akku schwach, fahre zur Parkposition.');
       if (this.batt <= 2) err('Akku leer.');
@@ -1777,6 +1803,7 @@ const api = {
 // Was steckt dahinter? gps = echte Position, Motoren aus; hw = echter Roboter
 function connLabel() {
   const b = config && config.backend;
+  if (state && state.virtual) return 'Simulation an echter Position';
   return b === 'gps' ? 'live · Motoren aus' : b === 'hw' ? 'live' : b === 'sim' ? 'Simulation (Pi)' : 'verbunden';
 }
 
@@ -1841,9 +1868,10 @@ function metersPerPixel() {
 function drawMap(m) {
   mapData = m;
   layers.area.clearLayers(); layers.lanes.clearLayers();
-  if (m.area && !(edit && edit.kind === 'area')) {
-    L.polygon(m.area, { color: '#2e7d32', weight: 2, fillColor: '#74c365', fillOpacity: SIM ? 0.95 : 0.35 }).addTo(layers.area);
-  }
+  m.areas.filter(a => !(edit && edit.id === a.id)).forEach(a => {
+    const pg = L.polygon(a.pts, { color: '#2e7d32', weight: 2, fillColor: '#74c365', fillOpacity: SIM ? 0.95 : 0.35 }).addTo(layers.area);
+    if (m.areas.length > 1) pg.bindTooltip(a.name, { direction: 'center' });
+  });
   m.zones.filter(z => !(edit && edit.id === z.id)).forEach(z => L.polygon(z.pts, { color: '#5e4128', weight: 2, dashArray: '4 4', fillColor: '#7a5a3a', fillOpacity: 0.7 })
     .bindTooltip(z.name, { direction: 'center' }).addTo(layers.area));
   m.lanes.forEach((l, i) => {
@@ -1851,14 +1879,14 @@ function drawMap(m) {
     L.marker(l[0], { icon: L.divIcon({ className: 'lanenum', iconSize: [18, 14], html: String(i + 1) }), interactive: false }).addTo(layers.lanes);
   });
   if (parkMarker) parkMarker.remove();
-  parkMarker = m.park ? L.marker(m.park, { icon: parkIcon, title: 'Parkposition' }).addTo(map) : null;
+  parkMarker = m.park && !(edit && edit.kind === 'park') ? L.marker(m.park, { icon: parkIcon, title: 'Parkposition' }).addTo(map) : null;
   renderZones(); renderSettings();
   if (!fitted) fitAll();
 }
 
 function fitAll() {
   const pts = [];
-  if (mapData && mapData.area) pts.push(...mapData.area);
+  if (mapData) mapData.areas.forEach(a => pts.push(...a.pts));
   if (mapData && mapData.park) pts.push(mapData.park);
   if (pts.length) { map.fitBounds(L.latLngBounds(pts), { padding: [20, 20], maxZoom: 22 }); fitted = true; }
   else if (config) map.setView(config.center, 19);
@@ -1934,6 +1962,8 @@ function onState(s) {
   if (s.next_run && !scheduleDirty) $('#sc-next').textContent = 'Nächster Start: ' + dayTime(s.next_run);
   if (!s.next_run && !scheduleDirty) $('#sc-next').textContent = 'Kein automatischer Start geplant.';
   if (s.sim) renderSimbar();
+  else if (simbarBuilt) { simbarBuilt = false; $('#simbar').hidden = true; $('#simbar').innerHTML = ''; }
+  if (!prev || prev.virtual !== s.virtual) { renderVirt(); if (!SIM) setConn(true, connLabel()); }
 }
 
 api.on(m => {
@@ -2095,13 +2125,14 @@ function renderRec(force) {
   if (!r) {
     if (recKind === 'park') {
       info.textContent = 'Roboter an die Haspel fahren, dann Position speichern.';
-      btns.innerHTML = '<button class="btn go" data-a="park">Position als Parkplatz speichern</button>';
+      info.textContent = 'Roboter an die Haspel fahren und Position speichern, oder den Parkplatz auf der Karte setzen.';
+      btns.innerHTML = '<button class="btn go" data-a="park">Roboterposition speichern</button><button class="btn" data-a="draw">Auf Karte setzen</button>';
     } else {
       info.textContent = recKind === 'area'
-        ? 'Zum Rasenrand fahren, Aufnahme starten und einmal ganz herum fahren. Ersetzt die bisherige Fläche.'
+        ? 'Zum Rasenrand fahren, Aufnahme starten und einmal ganz herum fahren. Jede Aufnahme legt eine weitere Rasenfläche an, alle mit demselben Parkplatz.'
         : 'Zum Rand des Hindernisses fahren, Aufnahme starten und es umrunden.';
       btns.innerHTML = '<button class="btn rec" data-a="start">Aufnahme starten</button>'
-        + `<button class="btn" data-a="draw">${recKind === 'area' ? (mapData && mapData.area ? 'Auf Karte bearbeiten' : 'Auf Karte zeichnen') : 'Auf Karte zeichnen'}</button>`;
+        + '<button class="btn" data-a="draw">Auf Karte zeichnen</button>';
     }
   } else if (r.active) {
     info.textContent = `Nehme ${what} auf: ${r.n} Punkte. Alle 25 cm ein Punkt, nur mit RTK-Fix.`;
@@ -2115,7 +2146,7 @@ $('#rec-btns').onclick = e => {
   const a = e.target.closest('button') && e.target.closest('button').dataset.a;
   if (!a) return;
   if (a === 'park') return call('POST', '/api/record', { action: 'start', kind: 'park' }).then(() => toast('Parkposition gespeichert.'));
-  if (a === 'draw') return startEdit(recKind, recKind === 'area' ? null : undefined);
+  if (a === 'draw') return startEdit(recKind);
   if (a === 'start') return call('POST', '/api/record', { action: 'start', kind: recKind });
   call('POST', '/api/record', { action: a }).then(() => { if (a === 'save') toast('Gespeichert, Bahnen neu berechnet.'); });
 };
@@ -2123,17 +2154,19 @@ $('#rec-btns').onclick = e => {
 function renderZones() {
   const ul = $('#zones');
   ul.innerHTML = '';
-  if (!mapData.zones.length) { ul.innerHTML = '<li class="small">Keine Sperrzonen.</li>'; return; }
-  mapData.zones.forEach(z => {
+  const items = [...mapData.areas.map(a => ({ ...a, kind: 'area' })), ...mapData.zones.map(z => ({ ...z, kind: 'zone' }))];
+  if (!items.length) { ul.innerHTML = '<li class="small">Noch keine Rasenfläche und keine Sperrzone.</li>'; return; }
+  items.forEach(z => {
     const li = document.createElement('li');
-    const name = document.createElement('span'); name.textContent = z.name;
+    const name = document.createElement('span');
+    name.innerHTML = `<i class="dot ${z.kind}"></i>`; name.append(z.name);
     const b = document.createElement('button'); b.textContent = 'Löschen';
     b.onclick = () => {
       if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Wirklich?'; setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Löschen'; }, 3000); return; }
       call('DELETE', '/api/zones/' + encodeURIComponent(z.id));
     };
     const e = document.createElement('button'); e.textContent = 'Bearbeiten';
-    e.onclick = () => startEdit('zone', z);
+    e.onclick = () => startEdit(z.kind, z);
     const grp = document.createElement('span'); grp.className = 'acts'; grp.append(e, b);
     li.append(name, grp); ul.append(li);
   });
@@ -2173,11 +2206,11 @@ const midIcon = L.divIcon({ className: 'vmid', iconSize: [26, 26], iconAnchor: [
 function startEdit(kind, zone) {
   if (state && ['running', 'returning', 'paused', 'recording'].includes(state.mode)) return toast('Erst Mission bzw. Aufnahme beenden.');
   if (!mapData) return;
-  const src = kind === 'area' ? mapData.area : zone && zone.pts;
+  const src = kind === 'park' ? (mapData.park ? [mapData.park] : null) : zone && zone.pts;
   edit = {
-    kind, id: kind === 'zone' && zone ? zone.id : null,
-    name: kind === 'zone' ? (zone ? zone.name : `Sperrzone ${mapData.zones.length + 1}`) : 'Rasenfläche',
-    pts: (src || []).map(p => p.slice()), sel: src && src.length ? null : -1,
+    kind, id: kind !== 'park' && zone ? zone.id : null,
+    name: zone ? zone.name : kind === 'zone' ? `Sperrzone ${mapData.zones.length + 1}` : kind === 'park' ? 'Parkplatz' : `Rasenfläche ${mapData.areas.length + 1}`,
+    pts: (src || []).map(p => p.slice()), sel: kind === 'park' ? (src ? 0 : -1) : src && src.length ? null : -1,
   };
   if (kind !== recKind) {
     recKind = kind;
@@ -2186,7 +2219,8 @@ function startEdit(kind, zone) {
   const tab = document.querySelector('#tabs button[data-p="p-rec"]');
   if (tab && $('#p-rec').hidden) tab.click();
   drawMap(mapData);
-  if (edit.pts.length) map.fitBounds(L.latLngBounds(edit.pts).pad(0.25), { maxZoom: 21 });
+  if (kind === 'park' && edit.pts.length) map.setView(edit.pts[0], Math.max(map.getZoom(), 20));
+  else if (edit.pts.length) map.fitBounds(L.latLngBounds(edit.pts).pad(0.25), { maxZoom: 21 });
   drawEdit(); renderEdit();
 }
 function endEdit() {
@@ -2198,6 +2232,12 @@ function drawEdit() {
   editLayer.clearLayers();
   if (!edit) return;
   const pts = edit.pts, zone = edit.kind === 'zone';
+  if (edit.kind === 'park') {
+    if (!pts.length) return;
+    const mk = L.marker(pts[0], { icon: L.divIcon({ className: '', iconSize: [36, 36], iconAnchor: [18, 18], html: '<div class="parkicon edit">P</div>' }), draggable: true, zIndexOffset: 2000, title: 'Parkplatz' }).addTo(editLayer);
+    mk.on('dragend', e => { const ll = e.target.getLatLng(); pts[0] = [ll.lat, ll.lng]; renderEdit(); });
+    return;
+  }
   const style = zone ? { color: '#e0302b', weight: 3, fillColor: '#7a5a3a', fillOpacity: 0.35 } : { color: '#e0302b', weight: 3, fillColor: '#74c365', fillOpacity: 0.25 };
   const shape = (pts.length >= 3 ? L.polygon(pts, { ...style, interactive: false }) : L.polyline(pts, { ...style, interactive: false })).addTo(editLayer);
   const mids = [];
@@ -2224,6 +2264,7 @@ function drawEdit() {
 }
 map.on('click', e => {
   if (!edit) return;
+  if (edit.kind === 'park') { edit.pts = [[e.latlng.lat, e.latlng.lng]]; edit.sel = 0; drawEdit(); return renderEdit(); }
   // Neuer Punkt hinter dem gewählten bzw. am Ende
   const at = edit.sel != null && edit.sel >= 0 ? edit.sel + 1 : edit.pts.length;
   edit.pts.splice(at, 0, [e.latlng.lat, e.latlng.lng]);
@@ -2232,12 +2273,21 @@ map.on('click', e => {
 function renderEdit() {
   if (!edit) return;
   const n = edit.pts.length, sel = edit.sel != null && edit.sel >= 0;
-  $('#rec-info').textContent = (edit.kind === 'area' ? 'Rasenfläche' : edit.name) + ` zeichnen: ${n} Punkte. `
+  if (edit.kind === 'park') {
+    $('#rec-info').textContent = n ? 'Parkplatz: „P“ ziehen oder auf die Karte tippen. „Auf Roboter“ setzt ihn genau auf die Roboterposition. Der Parkplatz ist dort, wo der Schlauch beginnt (Haspel/Wasseranschluss).'
+      : 'Tippe auf die Karte, wo der Parkplatz sein soll (an der Haspel bzw. am Wasseranschluss).';
+    $('#rec-btns').hidden = true; $('#edit-btns').hidden = false;
+    $('#edit-btns').innerHTML = '<button class="btn small" data-e="robot">Auf Roboter</button>'
+      + `<button class="btn small go" data-e="save"${n ? '' : ' disabled'}>Speichern</button>`
+      + '<button class="btn small" data-e="cancel">Abbrechen</button>';
+    return;
+  }
+  $('#rec-info').textContent = edit.name + ` zeichnen: ${n} Punkte. `
     + (n < 3 ? 'Tippe auf die Karte, um Eckpunkte zu setzen.' : 'Punkte ziehen, + fügt dazwischen einen ein. ')
     + (sel ? `Punkt ${edit.sel + 1} gewählt: „Auf Roboter“ setzt ihn genau dorthin, wo der Roboter steht.` : 'Zum Nachkorrigieren einen Punkt antippen, den Roboter hinfahren und „Auf Roboter“ tippen.');
   const b = $('#edit-btns');
   $('#rec-btns').hidden = true; b.hidden = false;
-  b.innerHTML = (edit.kind === 'zone' ? `<input id="e-name" class="ename" maxlength="60" aria-label="Name der Sperrzone" value="${esc(edit.name)}">` : '')
+  b.innerHTML = `<input id="e-name" class="ename" maxlength="60" aria-label="Name" value="${esc(edit.name)}">`
     + `<button class="btn small" data-e="robot">${sel ? 'Auf Roboter' : 'Punkt am Roboter'}</button>`
     + `<button class="btn small" data-e="del"${sel ? '' : ' disabled'}>Punkt löschen</button>`
     + `<button class="btn small go" data-e="save"${n >= 3 ? '' : ' disabled'}>Speichern</button>`
@@ -2253,15 +2303,17 @@ $('#edit-btns').onclick = e => {
     if (!state) return;
     if (state.rtk !== 'fixed') toast('Achtung: kein RTK-Fix, die Position ist ungenau.');
     const p = [state.pos.lat, state.pos.lng];
-    if (sel) edit.pts[edit.sel] = p;
+    if (edit.kind === 'park') { edit.pts = [p]; edit.sel = 0; }
+    else if (sel) edit.pts[edit.sel] = p;
     else { edit.pts.push(p); edit.sel = edit.pts.length - 1; }
     drawEdit(); return renderEdit();
   }
   if (a === 'save') {
-    const body = edit.kind === 'area' ? { area: edit.pts } : {
-      zones: edit.id
-        ? mapData.zones.map(z => z.id === edit.id ? { id: z.id, name: edit.name, pts: edit.pts } : z)
-        : [...mapData.zones, { name: edit.name, pts: edit.pts }],
+    const key = edit.kind === 'area' ? 'areas' : 'zones', list = mapData[key];
+    const body = edit.kind === 'park' ? { park: edit.pts[0] } : {
+      [key]: edit.id
+        ? list.map(z => z.id === edit.id ? { id: z.id, name: edit.name, pts: edit.pts } : z)
+        : [...list, { name: edit.name, pts: edit.pts }],
     };
     call('PUT', '/api/shapes', body).then(m => { endEdit(); drawMap(m); toast(`Gespeichert, ${m.lanes.length} Bahnen berechnet.`); }).catch(() => {});
   }
@@ -2271,7 +2323,7 @@ $('#edit-btns').onclick = e => {
 const ring = pts => [...pts.map(([lat, lng]) => [lng, lat]), [pts[0][1], pts[0][0]]];
 function shapesOut() {
   const out = [];
-  if (mapData.area) out.push({ kind: 'area', name: 'Rasenfläche', pts: mapData.area });
+  mapData.areas.forEach(a => out.push({ kind: 'area', name: a.name, id: a.id, pts: a.pts }));
   mapData.zones.forEach(z => out.push({ kind: 'zone', name: z.name, id: z.id, pts: z.pts }));
   return out;
 }
@@ -2351,12 +2403,15 @@ function parseShapes(text) {
   if (!clean.length) throw new Error('Keine Fläche in der Datei gefunden.');
   // Fläche in m² (genähert), um ohne Kennzeichnung die größte als Rasenfläche zu nehmen
   const size = pts => { const k = Math.cos(pts[0][0] * Math.PI / 180); let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[1] * k * q[0] - q[1] * k * p[0]; } return Math.abs(a) / 2 * 111320 ** 2; };
-  let areaIdx = clean.findIndex(p => p.kind === 'area');
-  if (areaIdx < 0) areaIdx = clean.reduce((b, p, i) => size(p.pts) > size(clean[b].pts) ? i : b, 0);
-  const area = clean[areaIdx];
-  const zones = clean.filter((p, i) => i !== areaIdx).map((p, i) => ({ name: p.name || `Sperrzone ${i + 1}`, pts: p.pts }));
+  // Gekennzeichnet (kind) gilt; sonst: was in einer anderen Fläche liegt, ist eine Sperrzone, der Rest Rasenflächen
+  const inside = (q, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a[0] > q[0]) !== (b[0] > q[0]) && q[1] < (b[1] - a[1]) * (q[0] - a[0]) / (b[0] - a[0]) + a[1]) c = !c; } return c; };
+  const flagged = clean.some(p => p.kind === 'area');
+  const isArea = p => p.kind ? p.kind === 'area' : !flagged && !clean.some(o => o !== p && size(o.pts) > size(p.pts) && inside(p.pts[0], o.pts));
+  const areas = clean.filter(isArea).map((p, i) => ({ name: p.name || `Rasenfläche ${i + 1}`, pts: p.pts }));
+  const zones = clean.filter(p => !isArea(p)).map((p, i) => ({ name: p.name || `Sperrzone ${i + 1}`, pts: p.pts }));
+  if (!areas.length) throw new Error('Keine Rasenfläche in der Datei gefunden.');
   const park = points.find(p => p.kind === 'park') || points.find(p => /park/i.test(p.name || ''));
-  return { area: area.pts, areaM2: size(area.pts), zones, park: park ? park.p : undefined };
+  return { areas, areaM2: areas.reduce((t, a) => t + size(a.pts), 0), zones, park: park ? park.p : undefined };
 }
 let pendingImport = null;
 $('#x-import').onclick = () => { $('#x-file').value = ''; $('#x-file').click(); };
@@ -2365,13 +2420,13 @@ $('#x-file').onchange = async e => {
   try {
     const r = parseShapes(await f.text());
     pendingImport = r;
-    $('#x-info').textContent = `${f.name}: Rasenfläche mit ${r.area.length} Punkten (ca. ${Math.round(r.areaM2)} m²), ${r.zones.length} Sperrzone${r.zones.length === 1 ? '' : 'n'}`
-      + (r.park ? ' und ein Parkplatz' : '') + '. Übernehmen ersetzt die bisherige Fläche und alle Sperrzonen.';
+    $('#x-info').textContent = `${f.name}: ${r.areas.length === 1 ? 'eine Rasenfläche' : r.areas.length + ' Rasenflächen'} (zusammen ca. ${Math.round(r.areaM2)} m²), ${r.zones.length} Sperrzone${r.zones.length === 1 ? '' : 'n'}`
+      + (r.park ? ' und ein Parkplatz' : '') + '. Übernehmen ersetzt alle bisherigen Flächen und Sperrzonen.';
     $('#x-btns').hidden = false;
     editLayer.clearLayers();
-    L.polygon(r.area, { color: '#1d7fe0', weight: 3, dashArray: '6 4', fill: false, interactive: false }).addTo(editLayer);
+    r.areas.forEach(a => L.polygon(a.pts, { color: '#1d7fe0', weight: 3, dashArray: '6 4', fill: false, interactive: false }).addTo(editLayer));
     r.zones.forEach(z => L.polygon(z.pts, { color: '#1d7fe0', weight: 2, dashArray: '3 4', fill: false, interactive: false }).addTo(editLayer));
-    map.fitBounds(L.latLngBounds(r.area).pad(0.2), { maxZoom: 21 });
+    map.fitBounds(L.latLngBounds(r.areas.flatMap(a => a.pts)).pad(0.2), { maxZoom: 21 });
   } catch (err) { pendingImport = null; $('#x-btns').hidden = true; $('#x-info').textContent = err.message; }
 };
 const clearImport = () => { pendingImport = null; $('#x-btns').hidden = true; if (!edit) editLayer.clearLayers(); };
@@ -2379,7 +2434,7 @@ $('#x-cancel').onclick = () => { clearImport(); $('#x-info').textContent = ''; }
 $('#x-ok').onclick = () => {
   if (!pendingImport) return;
   if (edit) endEdit();
-  const r = pendingImport, body = { area: r.area, zones: r.zones };
+  const r = pendingImport, body = { areas: r.areas, zones: r.zones };
   if (r.park) body.park = r.park;
   call('PUT', '/api/shapes', body).then(m => { clearImport(); $('#x-info').textContent = 'Übernommen.'; drawMap(m); toast(`Importiert, ${m.lanes.length} Bahnen berechnet.`); }).catch(() => {});
 };
@@ -2437,13 +2492,27 @@ function renderStatus() {
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- Simulationsleiste ----------
+// ---------- Simulation an der echten Position (Pi mit GPS) ----------
+function renderVirt() {
+  const box = $('#virt');
+  if (SIM || !config || !config.virtual_ok || !state) { box.hidden = true; return; }
+  box.hidden = false;
+  $('#virt-info').textContent = state.virtual
+    ? 'Simulation läuft an der echten Position. Die Pfeile fahren den virtuellen Roboter, die echten Motoren und das Ventil bleiben aus. Eingemessene Flächen bleiben nach dem Beenden gespeichert.'
+    : 'Üben ohne Motoren: Ein virtueller Roboter startet an der aktuellen GPS-Position. Mit den Pfeilen fahren, Flächen einmessen und Sprengen simulieren.';
+  $('#virt-btn').textContent = state.virtual ? 'Simulation beenden, echte Werte' : 'Simulation an aktueller Position starten';
+  $('#virt-btn').classList.toggle('go', !state.virtual);
+}
+$('#virt-btn').onclick = () => call('POST', '/api/virtual', { on: !(state && state.virtual) })
+  .then(r => toast(r.virtual ? 'Simulation gestartet, Motoren aus.' : 'Simulation beendet.')).catch(() => {});
+
 let simbarBuilt = false;
 function renderSimbar() {
   const bar = $('#simbar');
   if (!simbarBuilt) {
     simbarBuilt = true;
     bar.hidden = false;
-    bar.innerHTML = `<strong>Simulation</strong><span id="sim-time"></span>
+    bar.innerHTML = `<strong>Simulation</strong><span id="sim-time"></span>${state.virtual ? '<button data-v="off">Beenden</button>' : ''}
       <span class="sp" role="group" aria-label="Zeitraffer">${[1, 10, 30, 60].map(f => `<button data-f="${f}">${f}×</button>`).join('')}</span>
       <details><summary>Störung</summary><div class="menu">
         <button data-a="rtk">RTK-Empfang stören</button>
@@ -2454,6 +2523,7 @@ function renderSimbar() {
       </div></details>`;
     bar.onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.v) return $('#virt-btn').click();
       if (b.dataset.f) simCall({ speedup: +b.dataset.f });
       if (b.dataset.a) { simCall({ action: b.dataset.a }); b.closest('details').open = false; }
     };
@@ -2502,6 +2572,7 @@ async function addBaseMap(t) {
 async function init() {
   try {
     config = await api.req('GET', '/api/config');
+    renderVirt();
     // Online-Karte im Hintergrund, leicht durchsichtig (Standard 70 % Deckkraft)
     if (config.tiles) addBaseMap(config.tiles);
     if (!SIM && api.ws && api.ws.readyState === 1) setConn(true, connLabel());
