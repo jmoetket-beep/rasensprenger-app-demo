@@ -897,6 +897,17 @@ body.sim #top{padding-top:6px}
 }
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* Einzeichnen auf dem Luftbild */
+.vtx,.vmid{background:none;border:0}
+.vtx i{display:block;width:18px;height:18px;margin:6px;border-radius:50%;background:#fff;border:3px solid #e0302b;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.vtx.sel i{width:24px;height:24px;margin:3px;background:#e0302b;border-color:#fff}
+.vmid i{display:grid;place-items:center;width:18px;height:18px;margin:4px;border-radius:50%;background:rgba(255,255,255,.75);border:1px solid #e0302b;color:#e0302b;font:700 15px/1 system-ui;font-style:normal}
+#edit-btns{flex-wrap:wrap}
+#edit-btns .btn{flex:1 1 40%}
+#edit-btns .ename{flex:1 1 100%;min-height:42px;border:1px solid var(--line);border-radius:10px;padding:0 10px;font-size:16px}
+.list li .acts{display:flex;gap:6px}
+.btnrow[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -955,6 +966,7 @@ body.sim #top{padding-top:6px}
           <button data-k="park" aria-pressed="false">Parkplatz</button>
         </div>
         <p class="small" id="rec-info">Zum Rand fahren, dann Aufnahme starten.</p>
+        <div class="btnrow" id="edit-btns" hidden></div>
         <div class="pad">
           <div class="steer" role="group" aria-label="Lenken">
             <button class="arrow" data-k="left" aria-label="Links lenken"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
@@ -984,6 +996,22 @@ body.sim #top{padding-top:6px}
           </div>
           <p class="small" id="s-need"></p>
           <button class="btn small" id="s-save">Speichern und Bahnen berechnen</button>
+        </details>
+        <details class="box">
+          <summary>Export und Import (GeoJSON, KML)</summary>
+          <p class="small">Fläche, Sperrzonen und Parkplatz als Datei sichern oder aus Google Earth, QGIS oder geojson.io übernehmen.
+            Beim Import wird die größte Fläche zur Rasenfläche, alle anderen werden Sperrzonen.</p>
+          <div class="btnrow">
+            <button class="btn small" id="x-geojson">GeoJSON</button>
+            <button class="btn small" id="x-kml">KML</button>
+            <button class="btn small" id="x-import">Importieren</button>
+          </div>
+          <input type="file" id="x-file" accept=".geojson,.json,.kml,application/geo+json,application/vnd.google-earth.kml+xml" hidden>
+          <p class="small" id="x-info"></p>
+          <div class="btnrow" id="x-btns" hidden>
+            <button class="btn go small" id="x-ok">Übernehmen</button>
+            <button class="btn small" id="x-cancel">Abbrechen</button>
+          </div>
         </details>
       </section>
 
@@ -1285,6 +1313,7 @@ body.sim #top{padding-top:6px}
         if (PATTERNS.includes(body.pattern)) s.pattern = body.pattern;
         this.replan(); return this.mapChanged();
       }
+      if (key === 'PUT /api/shapes') return this.setShapes(body || {}, fail);
       if (method === 'DELETE' && path.startsWith('/api/zones/')) {
         const id = path.split('/').pop();
         this.map.zones = this.map.zones.filter(z => z.id !== id);
@@ -1492,6 +1521,42 @@ body.sim #top{padding-top:6px}
       };
     }
 
+    // Eingezeichnete oder importierte Formen übernehmen (wie Robot.set_shapes auf dem Pi)
+    setShapes(body, fail) {
+      if (['running', 'returning', 'paused', 'recording'].includes(this.mode)) fail(409, 'Erst Mission bzw. Aufnahme beenden.');
+      const point = v => {
+        const lat = +(v && v[0]), lng = +(v && v[1]);
+        if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Ungültiger Punkt');
+        return this.frame.toXY([lat, lng]);
+      };
+      const poly = (v, what) => {
+        if (!Array.isArray(v) || v.length > 5000) fail(400, what + ': ungültige Punktliste');
+        const pts = v.map(point);
+        if (pts.length > 1 && dist(pts[0], pts[pts.length - 1]) < 0.01) pts.pop();
+        if (pts.length < 3) fail(400, what + ': mindestens 3 Punkte nötig');
+        return pts;
+      };
+      const m = { ...this.map };
+      if ('area' in body) m.area = body.area ? poly(body.area, 'Rasenfläche') : null;
+      if ('zones' in body) {
+        if (!Array.isArray(body.zones)) fail(400, 'Sperrzonen: Liste erwartet');
+        const used = new Set();
+        let nxt = this.nextZone || 1;
+        m.zones = body.zones.map((z, i) => {
+          let id = String((z && z.id) || '').slice(0, 20);
+          while (!id || used.has(id)) id = 'z' + nxt++;
+          used.add(id);
+          const name = String((z && z.name) || '').trim().slice(0, 60) || 'Sperrzone ' + (i + 1);
+          return { id, name, pts: poly(z && z.pts, name) };
+        });
+        this.nextZone = nxt;
+      }
+      if ('park' in body) { m.park = body.park ? point(body.park) : null; this.trail = [(m.park || this.p).slice()]; }
+      this.map = m;
+      this.replan();
+      this.log('info', 'Karte gespeichert (eingezeichnet bzw. importiert).');
+      return this.mapChanged();
+    }
     mapChanged() { const m = this.mapLL(); this.emit({ type: 'map', map: m }); return m; }
 
     scheduleOut() { const n = this.nextRun(); return { ...this.schedule, next_run: n ? n.toISOString() : null }; }
@@ -1776,10 +1841,10 @@ function metersPerPixel() {
 function drawMap(m) {
   mapData = m;
   layers.area.clearLayers(); layers.lanes.clearLayers();
-  if (m.area) {
+  if (m.area && !(edit && edit.kind === 'area')) {
     L.polygon(m.area, { color: '#2e7d32', weight: 2, fillColor: '#74c365', fillOpacity: SIM ? 0.95 : 0.35 }).addTo(layers.area);
   }
-  m.zones.forEach(z => L.polygon(z.pts, { color: '#5e4128', weight: 2, dashArray: '4 4', fillColor: '#7a5a3a', fillOpacity: 0.7 })
+  m.zones.filter(z => !(edit && edit.id === z.id)).forEach(z => L.polygon(z.pts, { color: '#5e4128', weight: 2, dashArray: '4 4', fillColor: '#7a5a3a', fillOpacity: 0.7 })
     .bindTooltip(z.name, { direction: 'center' }).addTo(layers.area));
   m.lanes.forEach((l, i) => {
     L.polyline(l, { color: '#ffffff', weight: 2, opacity: 0.85, dashArray: '6 6', interactive: false }).addTo(layers.lanes);
@@ -2006,6 +2071,7 @@ onDesk();
 let recKind = 'area';
 document.querySelectorAll('#rec-kind button').forEach(b => b.onclick = () => {
   if (state && state.rec) return toast('Erst Aufnahme speichern oder verwerfen.');
+  if (edit) return toast('Erst Zeichnung speichern oder abbrechen.');
   recKind = b.dataset.k;
   document.querySelectorAll('#rec-kind button').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
   renderRec(true);
@@ -2021,6 +2087,7 @@ function renderRec(force) {
     L.polyline(r.pts, { color: '#e0302b', weight: 3 }).addTo(layers.rec);
     if (!r.active && r.pts.length > 2) L.polyline([r.pts[r.pts.length - 1], r.pts[0]], { color: '#e0302b', weight: 2, dashArray: '4 6' }).addTo(layers.rec);
   }
+  if (edit) return; // Zeichnen: Knöpfe nur bei Änderungen neu aufbauen (renderEdit)
   if (!force && sig === recSig) return;
   recSig = sig;
   const info = $('#rec-info'), btns = $('#rec-btns');
@@ -2033,7 +2100,8 @@ function renderRec(force) {
       info.textContent = recKind === 'area'
         ? 'Zum Rasenrand fahren, Aufnahme starten und einmal ganz herum fahren. Ersetzt die bisherige Fläche.'
         : 'Zum Rand des Hindernisses fahren, Aufnahme starten und es umrunden.';
-      btns.innerHTML = '<button class="btn rec" data-a="start">Aufnahme starten</button>';
+      btns.innerHTML = '<button class="btn rec" data-a="start">Aufnahme starten</button>'
+        + `<button class="btn" data-a="draw">${recKind === 'area' ? (mapData && mapData.area ? 'Auf Karte bearbeiten' : 'Auf Karte zeichnen') : 'Auf Karte zeichnen'}</button>`;
     }
   } else if (r.active) {
     info.textContent = `Nehme ${what} auf: ${r.n} Punkte. Alle 25 cm ein Punkt, nur mit RTK-Fix.`;
@@ -2047,6 +2115,7 @@ $('#rec-btns').onclick = e => {
   const a = e.target.closest('button') && e.target.closest('button').dataset.a;
   if (!a) return;
   if (a === 'park') return call('POST', '/api/record', { action: 'start', kind: 'park' }).then(() => toast('Parkposition gespeichert.'));
+  if (a === 'draw') return startEdit(recKind, recKind === 'area' ? null : undefined);
   if (a === 'start') return call('POST', '/api/record', { action: 'start', kind: recKind });
   call('POST', '/api/record', { action: a }).then(() => { if (a === 'save') toast('Gespeichert, Bahnen neu berechnet.'); });
 };
@@ -2063,7 +2132,10 @@ function renderZones() {
       if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Wirklich?'; setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Löschen'; }, 3000); return; }
       call('DELETE', '/api/zones/' + encodeURIComponent(z.id));
     };
-    li.append(name, b); ul.append(li);
+    const e = document.createElement('button'); e.textContent = 'Bearbeiten';
+    e.onclick = () => startEdit('zone', z);
+    const grp = document.createElement('span'); grp.className = 'acts'; grp.append(e, b);
+    li.append(name, grp); ul.append(li);
   });
 }
 function renderSettings() {
@@ -2089,6 +2161,228 @@ $('#s-pattern').onclick = e => {
 };
 $('#s-save').onclick = () => call('PUT', '/api/settings', { spacing: +$('#s-spacing').value, margin: +$('#s-margin').value, hose: +$('#s-hose').value })
   .then(m => toast(`${m.lanes.length} Bahnen berechnet.`));
+
+
+// ---------- Auf dem Luftbild einzeichnen und nachkorrigieren ----------
+// edit = { kind: 'area'|'zone', id, name, pts: [[lat,lng]], sel }
+let edit = null;
+const editLayer = L.layerGroup().addTo(map);
+const vtxIcon = sel => L.divIcon({ className: 'vtx' + (sel ? ' sel' : ''), iconSize: [30, 30], iconAnchor: [15, 15], html: '<i></i>' });
+const midIcon = L.divIcon({ className: 'vmid', iconSize: [26, 26], iconAnchor: [13, 13], html: '<i>+</i>' });
+
+function startEdit(kind, zone) {
+  if (state && ['running', 'returning', 'paused', 'recording'].includes(state.mode)) return toast('Erst Mission bzw. Aufnahme beenden.');
+  if (!mapData) return;
+  const src = kind === 'area' ? mapData.area : zone && zone.pts;
+  edit = {
+    kind, id: kind === 'zone' && zone ? zone.id : null,
+    name: kind === 'zone' ? (zone ? zone.name : `Sperrzone ${mapData.zones.length + 1}`) : 'Rasenfläche',
+    pts: (src || []).map(p => p.slice()), sel: src && src.length ? null : -1,
+  };
+  if (kind !== recKind) {
+    recKind = kind;
+    document.querySelectorAll('#rec-kind button').forEach(o => o.setAttribute('aria-pressed', String(o.dataset.k === kind)));
+  }
+  const tab = document.querySelector('#tabs button[data-p="p-rec"]');
+  if (tab && $('#p-rec').hidden) tab.click();
+  drawMap(mapData);
+  if (edit.pts.length) map.fitBounds(L.latLngBounds(edit.pts).pad(0.25), { maxZoom: 21 });
+  drawEdit(); renderEdit();
+}
+function endEdit() {
+  edit = null; editLayer.clearLayers();
+  $('#edit-btns').hidden = true; $('#rec-btns').hidden = false;
+  drawMap(mapData); renderRec(true);
+}
+function drawEdit() {
+  editLayer.clearLayers();
+  if (!edit) return;
+  const pts = edit.pts, zone = edit.kind === 'zone';
+  const style = zone ? { color: '#e0302b', weight: 3, fillColor: '#7a5a3a', fillOpacity: 0.35 } : { color: '#e0302b', weight: 3, fillColor: '#74c365', fillOpacity: 0.25 };
+  const shape = (pts.length >= 3 ? L.polygon(pts, { ...style, interactive: false }) : L.polyline(pts, { ...style, interactive: false })).addTo(editLayer);
+  const mids = [];
+  const midPos = i => { const a = pts[i], b = pts[(i + 1) % pts.length]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  if (pts.length >= 2) {
+    const n = pts.length >= 3 ? pts.length : 1;
+    for (let i = 0; i < n; i++) {
+      const mk = L.marker(midPos(i), { icon: midIcon, zIndexOffset: 1500, title: 'Punkt einfügen' }).addTo(editLayer);
+      mk.on('click', e => { L.DomEvent.stopPropagation(e); pts.splice(i + 1, 0, midPos(i)); edit.sel = i + 1; drawEdit(); renderEdit(); });
+      mids.push(mk);
+    }
+  }
+  pts.forEach((p, i) => {
+    const mk = L.marker(p, { icon: vtxIcon(i === edit.sel), draggable: true, zIndexOffset: 2000, title: `Punkt ${i + 1}` }).addTo(editLayer);
+    mk.on('click', e => { L.DomEvent.stopPropagation(e); edit.sel = i === edit.sel ? null : i; drawEdit(); renderEdit(); });
+    mk.on('dragstart', () => { edit.sel = i; });
+    mk.on('drag', e => {
+      const ll = e.target.getLatLng(); pts[i] = [ll.lat, ll.lng];
+      shape.setLatLngs(pts);
+      mids.forEach((m, j) => m.setLatLng(midPos(j)));
+    });
+    mk.on('dragend', () => { drawEdit(); renderEdit(); });
+  });
+}
+map.on('click', e => {
+  if (!edit) return;
+  // Neuer Punkt hinter dem gewählten bzw. am Ende
+  const at = edit.sel != null && edit.sel >= 0 ? edit.sel + 1 : edit.pts.length;
+  edit.pts.splice(at, 0, [e.latlng.lat, e.latlng.lng]);
+  edit.sel = at; drawEdit(); renderEdit();
+});
+function renderEdit() {
+  if (!edit) return;
+  const n = edit.pts.length, sel = edit.sel != null && edit.sel >= 0;
+  $('#rec-info').textContent = (edit.kind === 'area' ? 'Rasenfläche' : edit.name) + ` zeichnen: ${n} Punkte. `
+    + (n < 3 ? 'Tippe auf die Karte, um Eckpunkte zu setzen.' : 'Punkte ziehen, + fügt dazwischen einen ein. ')
+    + (sel ? `Punkt ${edit.sel + 1} gewählt: „Auf Roboter“ setzt ihn genau dorthin, wo der Roboter steht.` : 'Zum Nachkorrigieren einen Punkt antippen, den Roboter hinfahren und „Auf Roboter“ tippen.');
+  const b = $('#edit-btns');
+  $('#rec-btns').hidden = true; b.hidden = false;
+  b.innerHTML = (edit.kind === 'zone' ? `<input id="e-name" class="ename" maxlength="60" aria-label="Name der Sperrzone" value="${esc(edit.name)}">` : '')
+    + `<button class="btn small" data-e="robot">${sel ? 'Auf Roboter' : 'Punkt am Roboter'}</button>`
+    + `<button class="btn small" data-e="del"${sel ? '' : ' disabled'}>Punkt löschen</button>`
+    + `<button class="btn small go" data-e="save"${n >= 3 ? '' : ' disabled'}>Speichern</button>`
+    + '<button class="btn small" data-e="cancel">Abbrechen</button>';
+}
+$('#edit-btns').addEventListener('input', e => { if (e.target.id === 'e-name' && edit) edit.name = e.target.value; });
+$('#edit-btns').onclick = e => {
+  const btn = e.target.closest('button'); if (!btn || !edit) return;
+  const a = btn.dataset.e, sel = edit.sel != null && edit.sel >= 0;
+  if (a === 'cancel') return endEdit();
+  if (a === 'del' && sel) { edit.pts.splice(edit.sel, 1); edit.sel = null; drawEdit(); return renderEdit(); }
+  if (a === 'robot') {
+    if (!state) return;
+    if (state.rtk !== 'fixed') toast('Achtung: kein RTK-Fix, die Position ist ungenau.');
+    const p = [state.pos.lat, state.pos.lng];
+    if (sel) edit.pts[edit.sel] = p;
+    else { edit.pts.push(p); edit.sel = edit.pts.length - 1; }
+    drawEdit(); return renderEdit();
+  }
+  if (a === 'save') {
+    const body = edit.kind === 'area' ? { area: edit.pts } : {
+      zones: edit.id
+        ? mapData.zones.map(z => z.id === edit.id ? { id: z.id, name: edit.name, pts: edit.pts } : z)
+        : [...mapData.zones, { name: edit.name, pts: edit.pts }],
+    };
+    call('PUT', '/api/shapes', body).then(m => { endEdit(); drawMap(m); toast(`Gespeichert, ${m.lanes.length} Bahnen berechnet.`); }).catch(() => {});
+  }
+};
+
+// ---------- Export und Import (GeoJSON, KML) ----------
+const ring = pts => [...pts.map(([lat, lng]) => [lng, lat]), [pts[0][1], pts[0][0]]];
+function shapesOut() {
+  const out = [];
+  if (mapData.area) out.push({ kind: 'area', name: 'Rasenfläche', pts: mapData.area });
+  mapData.zones.forEach(z => out.push({ kind: 'zone', name: z.name, id: z.id, pts: z.pts }));
+  return out;
+}
+function download(name, type, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const stamp = () => new Date().toISOString().slice(0, 10);
+$('#x-geojson').onclick = () => {
+  if (!mapData) return;
+  const f = shapesOut().map(s => ({ type: 'Feature', properties: { kind: s.kind, name: s.name, ...(s.id ? { id: s.id } : {}) }, geometry: { type: 'Polygon', coordinates: [ring(s.pts)] } }));
+  if (mapData.park) f.push({ type: 'Feature', properties: { kind: 'park', name: 'Parkplatz' }, geometry: { type: 'Point', coordinates: [mapData.park[1], mapData.park[0]] } });
+  download(`rasensprenger-${stamp()}.geojson`, 'application/geo+json', JSON.stringify({ type: 'FeatureCollection', features: f }, null, 1));
+};
+$('#x-kml').onclick = () => {
+  if (!mapData) return;
+  const data = k => `<ExtendedData><Data name="kind"><value>${k}</value></Data></ExtendedData>`;
+  const pm = shapesOut().map(s => `<Placemark><name>${esc(s.name)}</name>${data(s.kind)}<styleUrl>#${s.kind}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring(s.pts).map(c => c.join(',') + ',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`);
+  if (mapData.park) pm.push(`<Placemark><name>Parkplatz</name>${data('park')}<Point><coordinates>${mapData.park[1]},${mapData.park[0]},0</coordinates></Point></Placemark>`);
+  download(`rasensprenger-${stamp()}.kml`, 'application/vnd.google-earth.kml+xml',
+    `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Rasensprenger</name>`
+    + '<Style id="area"><LineStyle><color>ff327d2e</color><width>2</width></LineStyle><PolyStyle><color>5965c374</color></PolyStyle></Style>'
+    + '<Style id="zone"><LineStyle><color>ff28415e</color><width>2</width></LineStyle><PolyStyle><color>993a5a7a</color></PolyStyle></Style>'
+    + pm.join('') + '</Document></kml>');
+};
+
+// Liest GeoJSON oder KML zu [{kind?, name?, pts:[[lat,lng]]}] und Parkpunkt
+function parseShapes(text) {
+  const polys = [], points = [];
+  const t = text.trim();
+  if (t.startsWith('<')) {
+    const doc = new DOMParser().parseFromString(t, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('KML nicht lesbar.');
+    const coords = el => (el ? el.textContent.trim().split(/\s+/) : []).map(c => c.split(',').map(Number)).filter(c => c.length >= 2 && isFinite(c[0]) && isFinite(c[1])).map(c => [c[1], c[0]]);
+    const placemarks = doc.getElementsByTagName('Placemark');
+    for (const pm of placemarks) {
+      const nameEl = [...pm.children].find(c => c.localName === 'name');
+      const name = nameEl ? nameEl.textContent.trim() : '';
+      let kind = null;
+      for (const d of pm.getElementsByTagName('Data')) if (d.getAttribute('name') === 'kind') kind = d.textContent.trim();
+      for (const pg of pm.getElementsByTagName('Polygon')) {
+        const outer = pg.getElementsByTagName('outerBoundaryIs')[0];
+        polys.push({ kind, name, pts: coords(outer && outer.getElementsByTagName('coordinates')[0]) });
+        for (const inner of pg.getElementsByTagName('innerBoundaryIs')) polys.push({ kind: 'zone', name: '', pts: coords(inner.getElementsByTagName('coordinates')[0]) });
+      }
+      for (const ls of pm.getElementsByTagName('LineString')) polys.push({ kind, name, pts: coords(ls.getElementsByTagName('coordinates')[0]) });
+      for (const pt of pm.getElementsByTagName('Point')) { const c = coords(pt.getElementsByTagName('coordinates')[0]); if (c.length) points.push({ kind, name, p: c[0] }); }
+    }
+  } else {
+    let j;
+    try { j = JSON.parse(t); } catch (_) { throw new Error('Datei ist weder GeoJSON noch KML.'); }
+    const ll = c => [+c[1], +c[0]];
+    const geom = (g, props) => {
+      if (!g) return;
+      const kind = props.kind || null, name = props.name || props.Name || '';
+      if (g.type === 'Polygon') { polys.push({ kind, name, pts: g.coordinates[0].map(ll) }); g.coordinates.slice(1).forEach(h => polys.push({ kind: 'zone', name: '', pts: h.map(ll) })); }
+      else if (g.type === 'MultiPolygon') g.coordinates.forEach(pg => geom({ type: 'Polygon', coordinates: pg }, props));
+      else if (g.type === 'LineString') polys.push({ kind, name, pts: g.coordinates.map(ll) });
+      else if (g.type === 'Point') points.push({ kind, name, p: ll(g.coordinates) });
+      else if (g.type === 'GeometryCollection') g.geometries.forEach(x => geom(x, props));
+    };
+    const walk = o => {
+      if (!o) return;
+      if (o.type === 'FeatureCollection') o.features.forEach(walk);
+      else if (o.type === 'Feature') geom(o.geometry, o.properties || {});
+      else geom(o, {});
+    };
+    walk(j);
+  }
+  const clean = polys.map(p => {
+    const pts = p.pts.filter(q => isFinite(q[0]) && isFinite(q[1]));
+    if (pts.length > 1 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < 1e-9 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < 1e-9) pts.pop();
+    return { ...p, pts };
+  }).filter(p => p.pts.length >= 3);
+  if (!clean.length) throw new Error('Keine Fläche in der Datei gefunden.');
+  // Fläche in m² (genähert), um ohne Kennzeichnung die größte als Rasenfläche zu nehmen
+  const size = pts => { const k = Math.cos(pts[0][0] * Math.PI / 180); let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[1] * k * q[0] - q[1] * k * p[0]; } return Math.abs(a) / 2 * 111320 ** 2; };
+  let areaIdx = clean.findIndex(p => p.kind === 'area');
+  if (areaIdx < 0) areaIdx = clean.reduce((b, p, i) => size(p.pts) > size(clean[b].pts) ? i : b, 0);
+  const area = clean[areaIdx];
+  const zones = clean.filter((p, i) => i !== areaIdx).map((p, i) => ({ name: p.name || `Sperrzone ${i + 1}`, pts: p.pts }));
+  const park = points.find(p => p.kind === 'park') || points.find(p => /park/i.test(p.name || ''));
+  return { area: area.pts, areaM2: size(area.pts), zones, park: park ? park.p : undefined };
+}
+let pendingImport = null;
+$('#x-import').onclick = () => { $('#x-file').value = ''; $('#x-file').click(); };
+$('#x-file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const r = parseShapes(await f.text());
+    pendingImport = r;
+    $('#x-info').textContent = `${f.name}: Rasenfläche mit ${r.area.length} Punkten (ca. ${Math.round(r.areaM2)} m²), ${r.zones.length} Sperrzone${r.zones.length === 1 ? '' : 'n'}`
+      + (r.park ? ' und ein Parkplatz' : '') + '. Übernehmen ersetzt die bisherige Fläche und alle Sperrzonen.';
+    $('#x-btns').hidden = false;
+    editLayer.clearLayers();
+    L.polygon(r.area, { color: '#1d7fe0', weight: 3, dashArray: '6 4', fill: false, interactive: false }).addTo(editLayer);
+    r.zones.forEach(z => L.polygon(z.pts, { color: '#1d7fe0', weight: 2, dashArray: '3 4', fill: false, interactive: false }).addTo(editLayer));
+    map.fitBounds(L.latLngBounds(r.area).pad(0.2), { maxZoom: 21 });
+  } catch (err) { pendingImport = null; $('#x-btns').hidden = true; $('#x-info').textContent = err.message; }
+};
+const clearImport = () => { pendingImport = null; $('#x-btns').hidden = true; if (!edit) editLayer.clearLayers(); };
+$('#x-cancel').onclick = () => { clearImport(); $('#x-info').textContent = ''; };
+$('#x-ok').onclick = () => {
+  if (!pendingImport) return;
+  if (edit) endEdit();
+  const r = pendingImport, body = { area: r.area, zones: r.zones };
+  if (r.park) body.park = r.park;
+  call('PUT', '/api/shapes', body).then(m => { clearImport(); $('#x-info').textContent = 'Übernommen.'; drawMap(m); toast(`Importiert, ${m.lanes.length} Bahnen berechnet.`); }).catch(() => {});
+};
 
 // ---------- Zeitplan ----------
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
