@@ -800,7 +800,7 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
 .log li.error{color:var(--stop);font-weight:600}
 .log li.warn{color:light-dark(#9a6600,#f0b94a)}
 
-#tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
+#tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
 #tabs button{min-height:50px;border:0;background:transparent;font-size:13px;padding:0 2px;font-weight:600;color:var(--mute);cursor:pointer}
 #tabs button[aria-current=page]{color:var(--ink);box-shadow:inset 0 3px 0 var(--go)}
 #tabs button.desk{display:none}
@@ -842,7 +842,7 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
   #mapwrap{grid-area:map;min-height:0}
   #panels{display:contents}
   #controls{grid-area:controls;padding:14px 16px 6px;border-left:1px solid var(--line)}
-  #tabs{grid-area:tabs;grid-template-columns:repeat(5,minmax(0,1fr));border-top:0;border-bottom:1px solid var(--line);border-left:1px solid var(--line);padding:0}
+  #tabs{grid-area:tabs;border-top:0;border-bottom:1px solid var(--line);border-left:1px solid var(--line);padding:0}
   #tabs button[data-p=p-status]{display:none}
   #tabs button.desk{display:block}
   #tabs button[aria-current=page]{box-shadow:inset 0 -3px 0 var(--go)}
@@ -965,6 +965,24 @@ body.sim #top{padding-top:6px}
 /* Handy/Tablet: Zoomen mit zwei Fingern, die Knöpfe würden Folgen/Fläche verdecken */
 @media (pointer:coarse){.leaflet-control-zoom{display:none}}
 @media (min-width:1000px) and (min-height:600px){.savebar{bottom:-14px;margin:12px -16px -14px;padding:10px 16px}}
+
+/* AB-Linie (Entwicklermodus) */
+#tabs button[hidden]{display:none!important}
+.abpts{display:grid;gap:8px;margin:8px 0}
+.abpts>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.abpts .btnrow{margin-left:auto;display:flex;gap:6px}
+.abtag{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;color:#fff;background:#d633d6;font-size:13px}
+.abtag.b{background:#7a33d6}
+.abmk{display:grid;place-items:center;border-radius:50%;color:#fff;font:700 13px/1 system-ui;background:#d633d6;border:2px solid #fff;box-shadow:0 1px 3px #0006}
+.abmk.b{background:#7a33d6}
+.abnow{font-size:18px;font-weight:700;margin:10px 0}
+.tablewrap{overflow-x:auto}
+.abres{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.abres th,.abres td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right}
+.abres th:nth-child(2),.abres td:nth-child(2){text-align:left}
+#map.picking{cursor:crosshair}
+#tabs:has(button.dev:not([hidden])) button{font-size:11.5px}
+@media(min-width:1000px){#tabs:has(button.dev:not([hidden])) button{font-size:12.5px}}
 </style>
 </head>
 <body>
@@ -1125,10 +1143,44 @@ body.sim #top{padding-top:6px}
           <p class="small" id="prm-info"></p>
           <button class="btn small" id="prm-restart" disabled>App neu starten</button>
         </section>
+        <section class="box">
+          <h3>Entwickler</h3>
+          <label class="switch"><input type="checkbox" id="dev-on"> <span>Entwicklermodus</span></label>
+          <p class="small">Schaltet die Seite „AB-Linie“ frei: eine gerade Linie zwischen zwei Punkten abfahren und die Spurtreue messen.
+            Gilt nur für dieses Gerät.</p>
+        </section>
         <div class="savebar">
           <span class="small" id="p-dirty">Keine Änderungen.</span>
           <button class="btn go" id="p-save" disabled>Speichern</button>
         </div>
+      </section>
+      <section class="panel" id="p-ab" hidden>
+        <h2>AB-Linie <span class="small">Entwicklermodus</span></h2>
+        <p class="small" id="ab-mode"></p>
+        <div class="abpts">
+          <div><b class="abtag a">A</b> <span id="ab-a">nicht gesetzt</span>
+            <span class="btnrow"><button class="btn small" data-set="a" data-how="robot">Roboter</button><button class="btn small" data-set="a" data-how="map">Karte</button></span></div>
+          <div><b class="abtag b">B</b> <span id="ab-b">nicht gesetzt</span>
+            <span class="btnrow"><button class="btn small" data-set="b" data-how="robot">Roboter</button><button class="btn small" data-set="b" data-how="map">Karte</button></span></div>
+        </div>
+        <p class="small" id="ab-len"></p>
+        <div class="form2">
+          <label>Tempo <span><input id="ab-v" type="number" step="0.05" min="0.05" max="0.6" value="0.3" inputmode="decimal"> m/s</span></label>
+          <label>Durchgänge <span><input id="ab-n" type="number" step="1" min="1" max="20" value="2" inputmode="numeric"></span></label>
+          <label>Vorausschau <span><input id="ab-look" type="number" step="0.1" min="0.2" max="3" value="0.6" inputmode="decimal"> m</span></label>
+          <label>Lenkverstärkung <span><input id="ab-gain" type="number" step="0.1" min="0.3" max="8" value="2.5" inputmode="decimal"></span></label>
+        </div>
+        <label class="switch"><input type="checkbox" id="ab-back" checked> <span>Zurück rückwärts (wie auf dem Schlauch), sonst wenden</span></label>
+        <p class="small">Der Roboter fährt zuerst geradeaus zu A (höchstens 20 m, Weg freihalten), dann A→B, B→A … Er hält an, wenn er mehr als 1,5 m neben die Linie gerät oder RTK verliert.</p>
+        <div class="btnrow">
+          <button class="btn go" id="ab-start">Abfahren</button>
+          <button class="btn stop" id="ab-stop" hidden>Stopp</button>
+        </div>
+        <p class="abnow" id="ab-now" hidden></p>
+        <h3>Ergebnis</h3>
+        <p class="small" id="ab-end"></p>
+        <div class="tablewrap"><table class="abres" id="ab-res"><thead><tr><th>#</th><th>Richtung</th><th title="größte Querabweichung">max</th><th title="Streuung nach dem ersten Meter">RMS</th><th title="mittlere Abweichung, + = links">Mittel</th><th title="mittlerer Richtungsfehler">Richt.</th><th>Tempo</th></tr></thead><tbody></tbody></table></div>
+        <p class="small">Querabweichung in cm, + = links der Fahrrichtung. RMS, Mittel und Richtungsfehler ab 1 m nach dem Start eines Durchgangs.</p>
       </section>
     </main>
 
@@ -1139,6 +1191,7 @@ body.sim #top{padding-top:6px}
       <button data-p="p-status" data-also="p-system">Status</button>
       <button data-p="p-system" class="desk">System</button>
       <button data-p="p-params">Parameter</button>
+      <button data-p="p-ab" class="dev" hidden>AB-Linie</button>
     </nav>
   </div>
 </div>
@@ -1974,6 +2027,8 @@ body.sim #top{padding-top:6px}
         this.replan(); return this.mapChanged();
       }
       if (key === 'GET /api/update') return { supported: false };
+      if (key === 'GET /api/ab') return this.abOut();
+      if (key === 'POST /api/ab') { const r = this.startAb(body || {}, fail); this.publish(); return r; }
       if (key === 'GET /api/system') return this.systemOut();
       if (key === 'POST /api/test/stop') { this.testStop = true; return { ok: true }; }
       if (method === 'POST' && path.startsWith('/api/test/')) {
@@ -2022,8 +2077,12 @@ body.sim #top{padding-top:6px}
     }
 
     command(cmd, fail) {
+      if (this.mode === 'abline' && cmd !== 'stop' && cmd !== 'estop') this.finishAb('anderer Befehl');
       const m = this.mode;
       switch (cmd) {
+        case 'stop':
+          if (m === 'abline') this.finishAb('in der App gestoppt');
+          return { ok: true };
         case 'start':
           if (m === 'paused') return this.resume();
           if (m === 'estop' || m === 'error') fail(409, 'Erst Not-Aus bzw. Fehler quittieren.');
@@ -2042,6 +2101,7 @@ body.sim #top{padding-top:6px}
           if (m === 'recording') this.rec = null;
           this.goHome('Fahre zur Parkposition.'); return { ok: true };
         case 'estop':
+          if (this.ab) this.ab.active = false;
           this.mode = 'estop'; this.path = []; this.rec = null; this.v = this.w = 0;
           this.log('error', 'NOT-AUS ausgelöst. Motoren aus, Ventil zu.'); return { ok: true };
         case 'reset':
@@ -2274,6 +2334,10 @@ body.sim #top{padding-top:6px}
         } else if (m === 'manual' && this.clock - this.joy.t > 3000) this.mode = 'idle';
       }
       if (m === 'running' || m === 'returning') [tv, tw] = this.follow();
+      if (m === 'abline') {
+        if (this.clock - this.joy.t < 500 && (this.joy.x || this.joy.y)) this.finishAb('Steuerung bedient');
+        else [tv, tw] = this.follow();
+      }
 
       // Rampen wie beim echten Motor
       const acc = 0.8 * dt, wacc = 3 * dt;
@@ -2300,7 +2364,90 @@ body.sim #top{padding-top:6px}
         if (dist(lastPt, this.p) >= 0.25) this.rec.pts.push(this.p.slice());
       }
 
+      if (this.mode === 'abline') this.abMeasure(dt);
       this.safety();
+    }
+
+    // ----- AB-Linie (Entwicklerseite), wie robot.start_ab -----
+    startAb(b, fail) {
+      if (this.mode !== 'idle') fail(409, 'Nur wenn der Roboter bereit ist und steht.');
+      if (this.rtk !== 'fixed') fail(409, 'Kein RTK-Fix.');
+      if (!Array.isArray(b.a) || !Array.isArray(b.b)) fail(400, 'A, B oder Werte ungültig.');
+      const A = this.frame.toXY(b.a), B = this.frame.toXY(b.b);
+      const L = dist(A, B);
+      if (!(L >= 1 && L <= AB_MAX_LEN)) fail(400, `A und B müssen 1 bis ${AB_MAX_LEN} m auseinander liegen (jetzt ${L.toFixed(1)} m).`);
+      const dA = dist(this.p, A);
+      if (dA > AB_MAX_APPROACH) fail(400, `Der Roboter steht ${dA.toFixed(0)} m von A entfernt, höchstens ${AB_MAX_APPROACH} m (er fährt geradeaus hin). Erst näher heranfahren.`);
+      const num = (x, d) => (isFinite(+x) ? +x : d);
+      const v = Math.max(0.05, Math.min(AB_MAX_V, num(b.v, 0.3)));
+      const passes = Math.max(1, Math.min(20, Math.round(num(b.passes, 2))));
+      const look = Math.max(0.2, Math.min(3, num(b.look, 0.6)));
+      const gain = Math.max(0.3, Math.min(8, num(b.gain, 2.5)));
+      const back = b.back !== false;
+      const path = [];
+      if (dA > 0.2) path.push({ a: this.p.slice(), b: A, spray: false, lane: -1, v: Math.min(v, 0.3), approach: true });
+      for (let i = 0; i < passes; i++) {
+        const fwd = i % 2 === 0;
+        const seg = { a: fwd ? A : B, b: fwd ? B : A, spray: false, lane: -1, v, pass: i };
+        if (!fwd && back) seg.back = true;
+        path.push(seg);
+      }
+      this.ab = { cfg: { a: b.a, b: b.b, v, passes, back, look, gain, len: +L.toFixed(2) },
+        active: true, passes: [], cur: null, track: [], xte: 0, end: null };
+      this.path = path; this.seg = 0; this.mode = 'abline';
+      this.log('info', `AB-Test gestartet: ${L.toFixed(1)} m, ${passes}× mit ${v.toFixed(2)} m/s` + (back && passes > 1 ? ', zurück rückwärts.' : '.'));
+      return this.abOut();
+    }
+
+    finishAb(why) {
+      if (this.ab) { this.abClosePass(); this.ab.active = false; this.ab.end = why || 'fertig'; }
+      this.v = this.w = 0; this.path = []; this.seg = 0;
+      if (this.mode === 'abline') this.mode = 'idle';
+      const res = this.ab ? this.ab.passes : [];
+      const worst = Math.max(0, ...res.map(p => p.max_cm));
+      this.log('info', `AB-Test ${why ? 'abgebrochen: ' + why : 'fertig'}` + (res.length ? `, ${res.length} Durchgänge, größte Abweichung ${worst.toFixed(0)} cm.` : '.'));
+    }
+
+    abClosePass() {
+      const c = this.ab && this.ab.cur;
+      if (!c || !c.n) { if (this.ab) this.ab.cur = null; return; }
+      const r1 = x => Math.round(x * 10) / 10, ns = c.ns;
+      this.ab.passes.push({ i: c.i + 1, dir: c.dir, back: c.back, max_cm: r1(c.max * 100),
+        rms_cm: ns ? r1(Math.sqrt(c.sq / ns) * 100) : null, mean_cm: ns ? r1(c.sum / ns * 100) : null,
+        head_deg: ns ? r1(c.head / ns) : null, end_cm: r1(c.last * 100), time_s: r1(c.time),
+        v: c.time ? Math.round(c.dist / c.time * 100) / 100 : 0 });
+      this.ab.cur = null;
+    }
+
+    abMeasure(dt) {
+      const ab = this.ab, s = this.path[this.seg];
+      if (!ab || !s) return;
+      const p = this.p.slice();
+      if (!ab.track.length || dist(ab.track[ab.track.length - 1], p) >= 0.1) { ab.track.push(p); if (ab.track.length > 3000) ab.track.shift(); }
+      if (s.pass == null) return;
+      if (!ab.cur || ab.cur.i !== s.pass) {
+        this.abClosePass();
+        ab.cur = { i: s.pass, dir: s.pass % 2 === 0 ? 'A→B' : 'B→A', back: !!s.back, n: 0, ns: 0, max: 0, sq: 0, sum: 0, head: 0, time: 0, dist: 0, last: 0, prev: p };
+      }
+      const L = dist(s.a, s.b) || 1, ux = (s.b[0] - s.a[0]) / L, uy = (s.b[1] - s.a[1]) / L;
+      const along = (p[0] - s.a[0]) * ux + (p[1] - s.a[1]) * uy;
+      const xte = -((p[0] - s.a[0]) * uy - (p[1] - s.a[1]) * ux);
+      ab.xte = xte;
+      const c = ab.cur;
+      c.n++; c.time += dt; c.dist += dist(c.prev, p); c.prev = p; c.last = xte; c.max = Math.max(c.max, Math.abs(xte));
+      if (along >= AB_SETTLE && along <= L) {
+        const facing = this.th + (s.back ? Math.PI : 0);
+        c.ns++; c.sq += xte * xte; c.sum += xte;
+        c.head += Math.abs(wrap(facing - Math.atan2(uy, ux)) * 180 / Math.PI);
+      }
+    }
+
+    abOut() {
+      const ab = this.ab;
+      if (!ab) return { active: false, cfg: null, passes: [], track: [] };
+      return { active: ab.active, cfg: ab.cfg, passes: ab.passes, end: ab.end, xte_cm: Math.round(ab.xte * 1000) / 10,
+        track: ab.track.map(this.frame.toLL),
+        cur: ab.cur ? { i: ab.cur.i + 1, dir: ab.cur.dir, max_cm: Math.round(ab.cur.max * 1000) / 10 } : null };
     }
 
     follow() {
@@ -2311,7 +2458,8 @@ body.sim #top{padding-top:6px}
       if (toEnd < 0.15 || (t0 >= 1 && toEnd < 0.6)) { // erreicht oder schon vorbei (kurze Bogenstücke)
         this.seg++;
         if (this.seg >= this.path.length) {
-          if (s.home) { this.mode = 'idle'; this.path = []; this.log('info', 'In der Parkposition angekommen.'); }
+          if (this.mode === 'abline') this.finishAb();
+          else if (s.home) { this.mode = 'idle'; this.path = []; this.log('info', 'In der Parkposition angekommen.'); }
           else this.goHome('Alle Bahnen fertig, fahre zur Parkposition.');
         }
         return [0, 0];
@@ -2319,14 +2467,15 @@ body.sim #top{padding-top:6px}
       // Pure Pursuit: Zielpunkt 0,6 m voraus auf der Strecke
       const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], len = Math.hypot(dx, dy) || 1;
       const t = Math.max(0, Math.min(1, ((this.p[0] - s.a[0]) * dx + (this.p[1] - s.a[1]) * dy) / (len * len)));
-      const look = Math.min(1, t + 0.6 / len);
-      const tgt = toEnd < 0.6 ? s.b : [s.a[0] + dx * look, s.a[1] + dy * look];
+      const cfg = this.mode === 'abline' && this.ab ? this.ab.cfg : null, la = cfg ? cfg.look : 0.6;
+      const look = Math.min(1, t + la / len);
+      const tgt = toEnd < la ? s.b : [s.a[0] + dx * look, s.a[1] + dy * look];
       // back = rückwärts fahren (Heck voraus, ohne Wenden): so rollt die Trommel den Schlauch auf
       const facing = s.back ? this.th + Math.PI : this.th;
       const err = wrap(Math.atan2(tgt[1] - this.p[1], tgt[0] - this.p[0]) - facing);
-      const vmax = s.spray && !s.transit ? this.laneSpeeds[s.lane] : 0.5;
+      const vmax = s.v != null ? s.v : s.spray && !s.transit ? this.laneSpeeds[s.lane] : 0.5;
       if (Math.abs(err) > 0.6) return [0, Math.sign(err) * 1.0]; // auf der Stelle drehen
-      return [(s.back ? -1 : 1) * vmax * Math.min(1, toEnd / 0.4 + 0.3), err * 2.5];
+      return [(s.back ? -1 : 1) * vmax * Math.min(1, toEnd / 0.4 + 0.3), err * (cfg ? cfg.gain : 2.5)];
     }
 
     valveOpen() {
@@ -2336,9 +2485,15 @@ body.sim #top{padding-top:6px}
 
     safety() {
       const m = this.mode;
-      if (this.hoseOut > this.map.settings.hose && this.hoseGrowing && !['estop', 'error'].includes(m)) {
+      if (this.hoseOut > this.map.settings.hose && this.hoseGrowing && !['estop', 'error', 'abline'].includes(m)) {
         this.mode = 'error'; this.v = this.w = 0; this.rec = this.rec && { ...this.rec, active: false };
         this.log('error', 'Schlauch ganz abgerollt: angehalten.');
+        return;
+      }
+      if (m === 'abline') {
+        const stop = msg => { this.ab.active = false; this.ab.end = msg; this.mode = 'error'; this.v = this.w = 0; this.path = []; this.log('error', msg); };
+        if (this.rtk !== 'fixed') return stop('AB-Test: RTK-Fix verloren, angehalten.');
+        if (Math.abs(this.ab.xte) > AB_MAX_XTE) return stop(`AB-Test: ${Math.abs(this.ab.xte).toFixed(1)} m neben der Linie, angehalten (Grenze ${AB_MAX_XTE} m).`);
         return;
       }
       if (m !== 'running' && m !== 'returning') return;
@@ -2378,10 +2533,12 @@ body.sim #top{padding-top:6px}
         rec: this.rec ? { kind: this.rec.kind, active: this.rec.active, n: this.rec.pts.length, pts: this.rec.pts.map(this.frame.toLL) } : null,
         messages: this.errors.slice(0, 20),
         next_run: n ? n.toISOString() : null,
+        ab: this.ab && this.ab.active ? { i: this.ab.cur ? this.ab.cur.i + 1 : null, n: this.ab.cfg.passes, xte_cm: Math.round(this.ab.xte * 1000) / 10 } : null,
       });
     }
   }
 
+  const AB_MAX_V = 0.6, AB_MAX_LEN = 100, AB_MAX_APPROACH = 20, AB_MAX_XTE = 1.5, AB_SETTLE = 1.0;
   function clamp(v) { return isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0; }
 
   RobotSim.DAYS = DAYS;
@@ -2551,7 +2708,7 @@ map.on('zoomend', () => layers.wet.eachLayer(l => l.setStyle({ weight: wetWeight
 let state = null;
 const MODE = {
   idle: 'Bereit', manual: 'Manuell', recording: 'Einmessen', running: 'Sprengt',
-  paused: 'Pause', returning: 'Fährt heim', estop: 'NOT-AUS', error: 'Fehler',
+  paused: 'Pause', returning: 'Fährt heim', estop: 'NOT-AUS', error: 'Fehler', abline: 'AB-Test',
 };
 const fmt = (n, d = 1) => Number(n).toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const timeStr = iso => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -2599,7 +2756,7 @@ function onState(s) {
   lb.hidden = !s.lane || !['running', 'paused'].includes(s.mode);
   if (s.lane) lb.textContent = `Bahn ${s.lane.i} von ${s.lane.n}`;
 
-  renderControls(); renderRec(); renderStatus();
+  renderControls(); renderRec(); renderStatus(); renderAbLive();
   renderDrive();
   if (s.next_run && !scheduleDirty) $('#sc-next').textContent = 'Nächster Start: ' + dayTime(s.next_run);
   if (!s.next_run && !scheduleDirty) $('#sc-next').textContent = 'Kein automatischer Start geplant.';
@@ -2735,7 +2892,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
 // Desktop: Status steht immer unter der Karte, rechts bleibt Fahren/Einmessen/Zeitplan
 const desk = window.matchMedia('(min-width:1000px) and (min-height:600px)');
 function onDesk() {
-  const right = ['p-drive', 'p-rec', 'p-plan', 'p-system', 'p-params'].filter(id => !$('#' + id).hidden);
+  const right = ['p-drive', 'p-rec', 'p-plan', 'p-system', 'p-params', 'p-ab'].filter(id => !$('#' + id).hidden);
   const cur = document.querySelector('#tabs button[aria-current=page]');
   if (desk.matches && (!right.length || (cur && cur.dataset.p === 'p-status'))) $('#tabs [data-p="' + (right.includes('p-system') ? 'p-system' : 'p-drive') + '"]').click();
   else if (!desk.matches && cur && cur.dataset.p === 'p-system') $('#tabs [data-p="p-status"]').click();
@@ -2965,6 +3122,7 @@ function drawEdit() {
   });
 }
 map.on('click', e => {
+  if (abPick) return abSetPoint(abPick, [e.latlng.lat, e.latlng.lng]);
   if (!edit) return;
   if (edit.kind === 'park') { edit.pts = [[e.latlng.lat, e.latlng.lng]]; edit.sel = 0; drawEdit(); return renderEdit(); }
   // Neuer Punkt hinter dem gewählten bzw. am Ende
@@ -3254,6 +3412,7 @@ function onPanels() {
     if (!sysPoll) { loadSystem(); sysPoll = setInterval(loadSystem, 3000); }
   } else if (sysPoll) { clearInterval(sysPoll); sysPoll = null; }
   if (visible('p-params') && !prmLoaded) loadParams();
+  if (visible('p-ab')) { renderAb(); loadAb(); }
 }
 async function loadSystem() {
   try { sysData = await api.req('GET', '/api/system'); } catch (e) { $('#sys-info').textContent = 'Keine Verbindung zur App.'; return; }
@@ -3345,6 +3504,83 @@ $('#prm-restart').onclick = async () => {
     catch (_) { /* startet noch */ }
   }, 2000);
 };
+
+// ---------- Entwicklermodus: AB-Linie abfahren und Spurtreue messen ----------
+var abPick = null, abPts = { a: null, b: null }, abData = null, abPoll = null;   // var: Kartenklick kann früh kommen
+const abLayer = L.layerGroup().addTo(map);
+let abTrack = null;
+function devOn() { return localStorage.getItem('devmode') === '1'; }
+function applyDev() {
+  $('#dev-on').checked = devOn();
+  document.querySelectorAll('#tabs button.dev').forEach(b => { b.hidden = !devOn(); });
+  if (!devOn() && !$('#p-ab').hidden) $('#tabs [data-p="p-drive"]').click();
+  if (devOn()) drawAb(); else abLayer.clearLayers();
+}
+$('#dev-on').onchange = () => { localStorage.setItem('devmode', $('#dev-on').checked ? '1' : '0'); applyDev(); toast($('#dev-on').checked ? 'Entwicklermodus an: Reiter „AB-Linie“.' : 'Entwicklermodus aus.'); };
+try { abPts = JSON.parse(localStorage.getItem('abpts')) || abPts; } catch (_) { /* leer */ }
+const sfmt = (x, d) => { const r = Math.round(x * 10 ** d) / 10 ** d || 0; return (r > 0 ? '+' : '') + fmt(r, d); };
+const llDist = (p, q) => map.distance(L.latLng(p), L.latLng(q));
+function abSetPoint(k, ll) {
+  abPick = null;
+  $('#map').classList.remove('picking');
+  abPts[k] = ll;
+  localStorage.setItem('abpts', JSON.stringify(abPts));
+  renderAb(); drawAb();
+}
+function drawAb() {
+  abLayer.clearLayers(); abTrack = null;
+  if (!devOn()) return;
+  const { a, b } = abPts;
+  if (a && b) L.polyline([a, b], { color: '#d633d6', weight: 3, dashArray: '8 6', interactive: false }).addTo(abLayer);
+  for (const k of ['a', 'b']) if (abPts[k]) L.marker(abPts[k], { icon: L.divIcon({ className: 'abmk ' + k, iconSize: [24, 24], iconAnchor: [12, 12], html: k.toUpperCase() }), interactive: false }).addTo(abLayer);
+  if (abData && abData.track && abData.track.length) abTrack = L.polyline(abData.track, { color: '#ff8a00', weight: 2, interactive: false }).addTo(abLayer);
+}
+function renderAb() {
+  const f = ll => ll ? `${ll[0].toFixed(7)}, ${ll[1].toFixed(7)}` : 'nicht gesetzt';
+  $('#ab-a').textContent = abPick === 'a' ? 'auf die Karte tippen …' : f(abPts.a);
+  $('#ab-b').textContent = abPick === 'b' ? 'auf die Karte tippen …' : f(abPts.b);
+  const L_ = abPts.a && abPts.b ? llDist(abPts.a, abPts.b) : null;
+  $('#ab-len').textContent = L_ != null ? `Länge ${fmt(L_, 2)} m` + (state ? `, Roboter ${fmt(llDist([state.pos.lat, state.pos.lng], abPts.a), 1)} m von A` : '') : '';
+  const b = config && config.backend;
+  $('#ab-mode').textContent = state && state.virtual ? 'Simulation an echter Position: Motoren bleiben aus, nur der virtuelle Roboter fährt (ideale Messwerte).'
+    : SIM || (state && state.sim) ? 'Simulation: Der virtuelle Roboter fährt die Linie, die Messung zeigt, wie gut die Spurführung im Idealfall ist.'
+    : b === 'gps' ? 'Modus gps: Die Motoren sind aus. Zum Üben unter Fahren „Simulation an echter Position“ einschalten.'
+    : b === 'hw' ? 'Modus hw: Der echte Roboter fährt! Erst aufgebockt testen, NOT-AUS griffbereit.' : '';
+  const res = (abData && abData.passes) || [];
+  $('#ab-res tbody').innerHTML = res.map(p => `<tr><td>${p.i}</td><td>${p.dir}${p.back ? ' rückw.' : ''}</td><td>${fmt(p.max_cm, 0)}</td><td>${p.rms_cm == null ? '–' : fmt(p.rms_cm, 1)}</td><td>${p.mean_cm == null ? '–' : sfmt(p.mean_cm, 1)}</td><td>${p.head_deg == null ? '–' : fmt(p.head_deg, 1) + '°'}</td><td>${fmt(p.v, 2)}</td></tr>`).join('')
+    || '<tr><td colspan="7" class="small">Noch keine Fahrt.</td></tr>';
+  $('#ab-end').textContent = abData && abData.end && !abData.active ? (abData.end === 'fertig' ? 'Fahrt fertig.' : 'Beendet: ' + abData.end) : '';
+}
+function renderAbLive() {
+  if (!devOn()) return;
+  const live = state && state.mode === 'abline';
+  $('#ab-start').hidden = live; $('#ab-stop').hidden = !live;
+  $('#ab-now').hidden = !live;
+  if (live && state.ab) $('#ab-now').textContent = `Durchgang ${state.ab.i || '–'} von ${state.ab.n} · Querabweichung ${sfmt(state.ab.xte_cm, 0)} cm`;
+  if (abTrack && live) abTrack.addLatLng([state.pos.lat, state.pos.lng]);
+  const want = live || (!$('#p-ab').hidden && !abData);
+  if (live && !abPoll) abPoll = setInterval(loadAb, 1500);
+  if (!live && abPoll) { clearInterval(abPoll); abPoll = null; loadAb(); }
+  else if (want && !abPoll) loadAb();
+}
+async function loadAb() {
+  try { abData = await api.req('GET', '/api/ab'); } catch (_) { return; }
+  renderAb();
+  if (abTrack) abTrack.setLatLngs(abData.track || []); else drawAb();
+}
+$('#p-ab').addEventListener('click', e => {
+  const b = e.target.closest('button[data-set]');
+  if (!b) return;
+  if (b.dataset.how === 'robot') { if (!state) return; return abSetPoint(b.dataset.set, [state.pos.lat, state.pos.lng]); }
+  abPick = b.dataset.set; $('#map').classList.add('picking'); renderAb();
+  toast(`Auf die Karte tippen, um ${b.dataset.set.toUpperCase()} zu setzen.`);
+});
+$('#ab-start').onclick = async () => {
+  if (!abPts.a || !abPts.b) return toast('Erst A und B setzen.');
+  const body = { a: abPts.a, b: abPts.b, v: num($('#ab-v').value), passes: +$('#ab-n').value, look: num($('#ab-look').value), gain: num($('#ab-gain').value), back: $('#ab-back').checked };
+  try { abData = await call('POST', '/api/ab', body); abTrack = null; drawAb(); renderAb(); } catch (_) { /* Meldung kam */ }
+};
+$('#ab-stop').onclick = () => call('POST', '/api/cmd', { cmd: 'stop' }).catch(() => {});
 
 // ---------- Software-Update (Knopf startet deploy/update.sh auf dem Pi) ----------
 let upd = null, updPoll = null, updFrom = null;
@@ -3450,6 +3686,7 @@ async function init() {
 document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => state && renderStatus()));
 window.addEventListener('resize', () => map.invalidateSize());
 if (SIM) document.body.classList.add('sim');
+applyDev();
 api.connect();
 init();
 }
