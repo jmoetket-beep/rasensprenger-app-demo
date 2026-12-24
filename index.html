@@ -800,9 +800,10 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
 .log li.error{color:var(--stop);font-weight:600}
 .log li.warn{color:light-dark(#9a6600,#f0b94a)}
 
-#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
-#tabs button{min-height:50px;border:0;background:transparent;font-size:14px;font-weight:600;color:var(--mute);cursor:pointer}
+#tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
+#tabs button{min-height:50px;border:0;background:transparent;font-size:13px;padding:0 2px;font-weight:600;color:var(--mute);cursor:pointer}
 #tabs button[aria-current=page]{color:var(--ink);box-shadow:inset 0 3px 0 var(--go)}
+#tabs button.desk{display:none}
 
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:calc(100% - 32px);background:#222;color:#fff;
   padding:10px 16px;border-radius:12px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:2000}
@@ -841,8 +842,9 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
   #mapwrap{grid-area:map;min-height:0}
   #panels{display:contents}
   #controls{grid-area:controls;padding:14px 16px 6px;border-left:1px solid var(--line)}
-  #tabs{grid-area:tabs;grid-template-columns:repeat(3,minmax(0,1fr));border-top:0;border-bottom:1px solid var(--line);border-left:1px solid var(--line);padding:0}
+  #tabs{grid-area:tabs;grid-template-columns:repeat(5,minmax(0,1fr));border-top:0;border-bottom:1px solid var(--line);border-left:1px solid var(--line);padding:0}
   #tabs button[data-p=p-status]{display:none}
+  #tabs button.desk{display:block}
   #tabs button[aria-current=page]{box-shadow:inset 0 -3px 0 var(--go)}
   .panel{grid-area:panel;overflow-y:auto;padding:14px 16px;border-left:1px solid var(--line)}
   #p-status,#p-status[hidden]{grid-area:status;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:4px 20px;
@@ -855,7 +857,6 @@ input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;
   #p-status h3{grid-column:2;margin:0}
   #log{grid-column:2;overflow-y:auto}
   #p-status,#p-status[hidden]{grid-template-rows:auto minmax(0,1fr) auto}
-  #upd{grid-column:2}
   .hint{display:block}
   #panels h2{display:block}
   .arrow{--a:76px}
@@ -925,6 +926,37 @@ body.sim #top{padding-top:6px}
 .upd summary .small{font-weight:400;margin-left:6px}
 #upd-log{max-height:180px;overflow:auto;background:#0e2a20;color:#d6efe2;font-size:12px;padding:8px;border-radius:8px;white-space:pre-wrap;margin:6px 0 0}
 #upd-log[hidden]{display:none}
+
+/* System-Seite: Bauteile mit Ampel, Details und Tests */
+#p-system h3,#p-params h3{margin:14px 0 6px}
+.comps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.comp details{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 12px}
+.comp summary{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;align-items:center;min-height:48px;padding:6px 0;cursor:pointer;list-style:none}
+.comp summary::-webkit-details-marker{display:none}
+.comp .dot{grid-row:1 / span 2;width:14px;height:14px;border-radius:50%;background:#9aa5a0}
+.comp.ok .dot{background:#2e9e5b}.comp.warn .dot{background:#e0a020}.comp.error .dot{background:#d8352a}
+.comp.off .dot{background:transparent;border:2px solid #9aa5a0}.comp.missing .dot{background:transparent;border:2px dashed #9aa5a0}
+.comp .cn{font-weight:600}
+.comp .cs{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.comp.error .cs{color:#b8261c}
+.kv{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:3px 12px;margin:4px 0 10px;font-size:14px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
+.comp .btnrow{margin-bottom:10px}
+.warnbtn{border-color:#e0a020}
+.ask{border:2px solid #e0a020;border-radius:10px;padding:8px 10px;margin:0 0 10px;background:#fff8e6}
+.ask p{margin:0 0 8px;font-size:14px}
+.testrun{font-size:14px;margin:0 0 10px;display:flex;gap:10px;align-items:center}
+.testres{font-size:14px;margin:0 0 10px;padding:6px 10px;border-radius:8px}
+.testres.ok{background:#e5f5eb}.testres.bad{background:#fdeceb}
+/* Parameter-Seite */
+#prm fieldset{border:0;padding:0;margin:0 0 10px}
+#prm legend{font-weight:600;padding:0;margin:8px 0 6px}
+#prm label{display:grid;gap:3px;font-size:14px;margin-bottom:10px}
+#prm input,#prm select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:0}
+#prm small{color:var(--mute);font-size:12px}
+.pend{justify-self:start;font-style:normal;font-size:12px;color:#9a6a00;background:#fff3d0;border-radius:6px;padding:1px 6px}
+#prm-box[hidden]{display:none}
+#p-params .box+.box{margin-top:12px}
 </style>
 </head>
 <body>
@@ -1002,23 +1034,9 @@ body.sim #top{padding-top:6px}
         <div class="seg speedseg" role="group" aria-label="Tempo"></div>
         <div class="btnrow" id="rec-btns"></div>
         <details class="box">
-          <summary>Flächen, Bahnen und Schlauch</summary>
-          <p class="lbl">Fahrmuster</p>
-          <div class="seg pattern" id="s-pattern" role="group" aria-label="Fahrmuster">
-            <button data-p="comb" aria-pressed="false">Hin und zurück<small></small></button>
-            <button data-p="zigzag" aria-pressed="false">Zickzack<small></small></button>
-          </div>
-          <p class="small" id="s-pattern-info"></p>
+          <summary>Flächen und Sperrzonen</summary>
           <ul id="zones" class="list"></ul>
-          <div class="form2">
-            <label>Bahnabstand <span><input id="s-spacing" type="number" step="0.5" min="0.5" max="15" inputmode="decimal"> m</span></label>
-            <label>Wurfweite (Radius der Düse) <span><input id="s-throw" type="number" step="0.1" min="0.3" max="15" inputmode="decimal"> m</span></label>
-            <label>Randabstand des Roboters <span><input id="s-margin" type="number" step="0.1" min="0" max="3" inputmode="decimal"> m</span></label>
-            <label>Kleinster Schlauch-Bogen (Radius) <span><input id="s-hradius" type="number" step="0.1" min="0.2" max="5" inputmode="decimal"> m</span></label>
-            <label>Schlauch auf der Trommel <span><input id="s-hose" type="number" step="5" min="5" max="500" inputmode="decimal"> m</span></label>
-          </div>
-          <p class="small" id="s-need"></p>
-          <button class="btn small" id="s-save">Speichern und Bahnen berechnen</button>
+          <p class="small">Bahnabstand, Wurfweite, Schlauch und Fahrmuster stehen unter Parameter.</p>
         </details>
         <details class="box">
           <summary>Export und Import (GeoJSON, KML)</summary>
@@ -1055,15 +1073,54 @@ body.sim #top{padding-top:6px}
         <dl class="stats" id="stats"></dl>
         <h3>Meldungen</h3>
         <ul class="log" id="log"></ul>
-        <details class="box upd" id="upd" hidden>
-          <summary>Software <span id="upd-ver" class="small"></span></summary>
+      </section>
+
+      <section class="panel" id="p-system" hidden>
+        <h2>System</h2>
+        <h3>Bauteile</h3>
+        <p class="small" id="sys-info">Lade …</p>
+        <ul class="comps" id="comps"></ul>
+        <section class="box upd" id="upd" hidden>
+          <h3>Software <span id="upd-ver" class="small"></span></h3>
           <p class="small" id="upd-info"></p>
           <div class="btnrow">
             <button class="btn small" id="upd-check">Nach Updates suchen</button>
             <button class="btn small go" id="upd-start" disabled>Update installieren</button>
           </div>
           <pre id="upd-log" hidden></pre>
-        </details>
+        </section>
+      </section>
+
+      <section class="panel" id="p-params" hidden>
+        <h2>Parameter</h2>
+        <section class="box">
+          <h3>Bahnen und Schlauch</h3>
+          <p class="lbl">Fahrmuster</p>
+          <div class="seg pattern" id="s-pattern" role="group" aria-label="Fahrmuster">
+            <button data-p="comb" aria-pressed="false">Hin und zurück<small></small></button>
+            <button data-p="zigzag" aria-pressed="false">Zickzack<small></small></button>
+          </div>
+          <p class="small" id="s-pattern-info"></p>
+          <div class="form2">
+            <label>Bahnabstand <span><input id="s-spacing" type="number" step="0.5" min="0.5" max="15" inputmode="decimal"> m</span></label>
+            <label>Wurfweite (Radius der Düse) <span><input id="s-throw" type="number" step="0.1" min="0.3" max="15" inputmode="decimal"> m</span></label>
+            <label>Randabstand des Roboters <span><input id="s-margin" type="number" step="0.1" min="0" max="3" inputmode="decimal"> m</span></label>
+            <label>Kleinster Schlauch-Bogen (Radius) <span><input id="s-hradius" type="number" step="0.1" min="0.2" max="5" inputmode="decimal"> m</span></label>
+            <label>Schlauch auf der Trommel <span><input id="s-hose" type="number" step="5" min="5" max="500" inputmode="decimal"> m</span></label>
+          </div>
+          <p class="small" id="s-need"></p>
+          <button class="btn small" id="s-save">Speichern und Bahnen berechnen</button>
+        </section>
+        <section class="box" id="prm-box">
+          <h3>Roboter und Hardware</h3>
+          <p class="small" id="prm-backend"></p>
+          <div id="prm"></div>
+          <p class="small" id="prm-info"></p>
+          <div class="btnrow">
+            <button class="btn small go" id="prm-save">Speichern</button>
+            <button class="btn small" id="prm-restart" disabled>App neu starten</button>
+          </div>
+        </section>
       </section>
     </main>
 
@@ -1071,7 +1128,9 @@ body.sim #top{padding-top:6px}
       <button data-p="p-drive" aria-current="page">Fahren</button>
       <button data-p="p-rec">Einmessen</button>
       <button data-p="p-plan">Zeitplan</button>
-      <button data-p="p-status">Status</button>
+      <button data-p="p-status" data-also="p-system">Status</button>
+      <button data-p="p-system" class="desk">System</button>
+      <button data-p="p-params">Parameter</button>
     </nav>
   </div>
 </div>
@@ -1855,6 +1914,27 @@ body.sim #top{padding-top:6px}
       this.pubTimer = setInterval(() => this.publish(), 200);
     }
 
+    // Status-Seite in der Simulation (wie diag.sim_components)
+    systemOut() {
+      const sim = [['Hinweis', 'Simulation, keine echten Bauteile']];
+      const conf = 'Der Roboter ist aufgebockt, beide Räder hängen frei und niemand ist in der Nähe der Räder.';
+      const rtk = this.rtk === 'fixed' ? 'RTK fix' : this.rtk === 'float' ? 'RTK float' : 'kein RTK';
+      return {
+        backend: 'sim', sim: true, test_running: null, components: [
+          { id: 'gnss', name: 'GNSS-Empfänger (ZED-F9P)', state: this.rtk === 'fixed' ? 'ok' : 'warn', summary: `${rtk}, ${this.rtk === 'fixed' ? 24 : this.rtk === 'float' ? 17 : 6} Satelliten (simuliert)`, details: sim, tests: [{ id: 'gnss', label: 'Empfang prüfen (3 s)' }] },
+          { id: 'ntrip', name: 'SAPOS-Korrekturdaten (NTRIP)', state: 'ok', summary: 'verbunden (simuliert)', details: sim, tests: [{ id: 'ntrip', label: 'Datenfluss prüfen (5 s)' }] },
+          { id: 'imu', name: 'Lagesensor (BNO085)', state: 'ok', summary: 'Neigung +0° / +0° (simuliert)', details: sim, tests: [{ id: 'imu', label: 'Daten prüfen (2 s)' }] },
+          { id: 'motor', name: 'Motorboard (Hoverboard)', state: 'ok', summary: `Akku ${(30 + this.batt * 0.12).toFixed(1)} V (simuliert)`, details: sim,
+            tests: [{ id: 'motor_link', label: 'Verbindung prüfen (2 s)' }, { id: 'motor_spin', label: 'Räder kurz drehen', danger: true, confirm: conf }] },
+          { id: 'valve', name: 'Ventil', state: 'ok', summary: this.valveOpen() ? 'offen' : 'zu', details: sim,
+            tests: [{ id: 'valve', label: 'Ventil 3 s öffnen', danger: true, confirm: 'Das Ventil darf jetzt Wasser geben (Düse zeigt nicht auf Menschen oder Technik).' }] },
+          { id: 'reel', name: 'Schlauchtrommel', state: 'missing', summary: 'noch nicht eingebaut (Motor und Drehgeber fehlen)', details: [['Abgerollt laut Planung', `${this.hoseOut.toFixed(1)} m`]], tests: [] },
+          { id: 'display', name: 'OLED-Statusdisplay', state: 'off', summary: 'in der Simulation nicht vorhanden', details: [], tests: [] },
+          { id: 'pi', name: 'Raspberry Pi', state: 'off', summary: 'in der Simulation nicht vorhanden (läuft im Browser)', details: [], tests: [] },
+        ],
+      };
+    }
+
     // ----- Schnittstelle wie der Server -----
     subscribe(fn) { this.subs.push(fn); fn({ type: 'map', map: this.mapLL() }); this.publish(); }
     send(msg) { if (msg && msg.type === 'joy') this.joy = { x: clamp(+msg.x), y: clamp(+msg.y), t: this.clock }; }
@@ -1886,6 +1966,23 @@ body.sim #top{padding-top:6px}
         this.replan(); return this.mapChanged();
       }
       if (key === 'GET /api/update') return { supported: false };
+      if (key === 'GET /api/system') return this.systemOut();
+      if (key === 'POST /api/test/stop') { this.testStop = true; return { ok: true }; }
+      if (method === 'POST' && path.startsWith('/api/test/')) {
+        const tid = path.split('/').pop();
+        const danger = tid === 'motor_spin' || tid === 'valve';
+        if (danger && !(body && body.confirm)) fail(400, 'Bitte erst bestätigen.');
+        if (danger && this.mode !== 'idle') fail(409, 'Nur wenn der Roboter bereit ist und steht (keine Mission, kein Einmessen).');
+        this.testStop = false;
+        for (let i = 0; i < (danger ? 30 : 10); i++) {
+          await new Promise(r => setTimeout(r, 100));
+          if (this.testStop || (danger && this.mode !== 'idle')) return { ok: false, msg: 'Abgebrochen, Motoren aus, Ventil zu.', details: [] };
+        }
+        if (tid === 'motor_spin') return { ok: true, msg: 'Simulation: beide Räder drehten vorwärts und rückwärts.', details: [['Vorwärts links / rechts', '38 / 37 U/min'], ['Rückwärts links / rechts', '-37 / -38 U/min']] };
+        if (tid === 'valve') return { ok: true, msg: 'Simulation: Ventil war 3 s offen und ist wieder zu.', details: [] };
+        return { ok: true, msg: 'Simulation: Test bestanden.', details: [] };
+      }
+      if (key === 'GET /api/params') return { items: null };
       if (key === 'GET /api/schedule') return this.scheduleOut();
       if (key === 'PUT /api/schedule') {
         const s = body || {};
@@ -2622,13 +2719,18 @@ function renderDrive() {
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#tabs button').forEach(o => o.removeAttribute('aria-current'));
   b.setAttribute('aria-current', 'page');
-  document.querySelectorAll('.panel').forEach(p => p.hidden = p.id !== b.dataset.p);
+  const show = [b.dataset.p, desk.matches ? null : b.dataset.also];
+  document.querySelectorAll('.panel').forEach(p => p.hidden = !show.includes(p.id));
   setTimeout(() => map.invalidateSize(), 50);
+  onPanels();
 });
 // Desktop: Status steht immer unter der Karte, rechts bleibt Fahren/Einmessen/Zeitplan
 const desk = window.matchMedia('(min-width:1000px) and (min-height:600px)');
 function onDesk() {
-  if (desk.matches && !$('#p-drive').hidden + !$('#p-rec').hidden + !$('#p-plan').hidden === 0) $('#tabs [data-p="p-drive"]').click();
+  const right = ['p-drive', 'p-rec', 'p-plan', 'p-system', 'p-params'].filter(id => !$('#' + id).hidden);
+  const cur = document.querySelector('#tabs button[aria-current=page]');
+  if (desk.matches && (!right.length || (cur && cur.dataset.p === 'p-status'))) $('#tabs [data-p="' + (right.includes('p-system') ? 'p-system' : 'p-drive') + '"]').click();
+  else if (!desk.matches && cur && cur.dataset.p === 'p-system') $('#tabs [data-p="p-status"]').click();
   setTimeout(() => map.invalidateSize(), 50);
 }
 desk.addEventListener('change', onDesk);
@@ -3087,6 +3189,109 @@ function simCall(o) {
   if (o.speedup) api.sim.speed = o.speedup;
   if (o.action) api.sim.simAction(o.action);
 }
+
+// ---------- System-Seite: Bauteile und Kurztests ----------
+const STATE_TXT = { ok: 'in Ordnung', warn: 'Achtung', error: 'Fehler', off: 'aus', missing: 'fehlt noch' };
+var sysData = null, sysPoll = null, sysBusy = null, sysAsk = null;   // var: onPanels läuft schon beim Start
+const sysOpen = new Set(), sysRes = {};
+function visible(id) { return getComputedStyle($('#' + id)).display !== 'none'; }
+function onPanels() {
+  if (visible('p-system')) {
+    if (!sysPoll) { loadSystem(); sysPoll = setInterval(loadSystem, 3000); }
+  } else if (sysPoll) { clearInterval(sysPoll); sysPoll = null; }
+  if (visible('p-params') && !prmLoaded) loadParams();
+}
+async function loadSystem() {
+  try { sysData = await api.req('GET', '/api/system'); } catch (e) { $('#sys-info').textContent = 'Keine Verbindung zur App.'; return; }
+  renderSystem();
+}
+function renderSystem() {
+  if (!sysData) return;
+  const c = sysData.components;
+  const bad = c.filter(x => x.state === 'error').length, warn = c.filter(x => x.state === 'warn').length;
+  $('#sys-info').textContent = (sysData.sim ? 'Simulation: Werte sind erfunden. ' : '')
+    + (bad ? `${bad} Bauteil${bad > 1 ? 'e' : ''} mit Fehler` : warn ? `${warn} Hinweis${warn > 1 ? 'e' : ''}` : 'Alles in Ordnung')
+    + '. Antippen für Details und Tests.';
+  $('#comps').innerHTML = c.map(x => {
+    const tests = x.tests.map(t => `<button class="btn small${t.danger ? ' warnbtn' : ''}" data-t="${esc(t.id)}" ${sysBusy ? 'disabled' : ''}>${esc(t.label)}</button>`).join('');
+    const ask = sysAsk && x.tests.find(t => t.id === sysAsk);
+    const res = x.tests.map(t => sysRes[t.id]).filter(Boolean);
+    return `<li class="comp ${esc(x.state)}"><details data-id="${esc(x.id)}" ${sysOpen.has(x.id) ? 'open' : ''}>
+      <summary><span class="dot" title="${esc(STATE_TXT[x.state] || x.state)}"></span><span class="cn">${esc(x.name)}</span><span class="cs">${esc(x.summary)}</span></summary>
+      <dl class="kv">${x.details.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${tests ? `<div class="btnrow">${tests}</div>` : ''}
+      ${ask ? `<div class="ask"><p><b>Bitte bestätigen:</b> ${esc(ask.confirm)}</p><div class="btnrow"><button class="btn small warnbtn" data-go="${esc(ask.id)}">Ja, Test starten</button><button class="btn small" data-no="1">Abbrechen</button></div></div>` : ''}
+      ${sysBusy && x.tests.some(t => t.id === sysBusy) ? `<p class="testrun">Test läuft …${x.tests.find(t => t.id === sysBusy).danger ? ' <button class="btn small stop" data-stop="1">Test abbrechen</button>' : ''}</p>` : ''}
+      ${res.map(r => `<p class="testres ${r.ok ? 'ok' : 'bad'}">${r.ok ? '✓' : '✗'} ${esc(r.msg)}${(r.details || []).map(([k, v]) => `<br><small>${esc(k)}: ${esc(v)}</small>`).join('')}</p>`).join('')}
+    </details></li>`;
+  }).join('');
+}
+$('#comps').addEventListener('toggle', e => {
+  const d = e.target.closest('details');
+  if (d) d.open ? sysOpen.add(d.dataset.id) : sysOpen.delete(d.dataset.id);
+}, true);
+$('#comps').addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.stop) { call('POST', '/api/test/stop').catch(() => {}); return; }
+  if (b.dataset.no) { sysAsk = null; renderSystem(); return; }
+  const tid = b.dataset.t || b.dataset.go;
+  if (!tid) return;
+  const t = sysData.components.flatMap(x => x.tests).find(x => x.id === tid);
+  if (t && t.confirm && !b.dataset.go) { sysAsk = tid; renderSystem(); return; }
+  sysAsk = null; sysBusy = tid; delete sysRes[tid]; renderSystem();
+  try { sysRes[tid] = await api.req('POST', '/api/test/' + tid, t && t.confirm ? { confirm: true } : undefined); }
+  catch (err) { sysRes[tid] = { ok: false, msg: err.message || 'Fehler' }; }
+  sysBusy = null;
+  loadSystem();
+});
+
+// ---------- Parameter-Seite (Hardware und Karte, data/params.json) ----------
+var prmLoaded = false, prmData = null;
+async function loadParams() {
+  try { prmData = await api.req('GET', '/api/params'); prmLoaded = true; } catch (_) { return; }
+  renderParams();
+}
+function renderParams() {
+  const d = prmData;
+  if (!d || !d.items) { $('#prm-box').hidden = true; return; }
+  $('#prm-box').hidden = false;
+  $('#prm-backend').textContent = `Betriebsart: ${d.backend}. Umstellen auf hw (Motoren an) geht bewusst nur am Pi in /etc/rasensprenger.env.`;
+  const groups = [...new Set(d.items.map(i => i.group))];
+  $('#prm').innerHTML = groups.map(g => `<fieldset><legend>${esc(g)}</legend>` + d.items.filter(i => i.group === g).map(i => {
+    let input;
+    if (i.kind === 'choice') input = `<select data-k="${i.key}">${i.choices.map(c => `<option ${c === i.value ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
+    else if (i.kind === 'secret') input = `<input data-k="${i.key}" type="password" autocomplete="new-password" placeholder="${i.set ? 'gesetzt, leer lassen = unverändert' : 'nicht gesetzt'}">`;
+    else input = `<input data-k="${i.key}" value="${esc(i.value)}" ${i.kind.startsWith('float') || i.kind.startsWith('int') ? 'inputmode="decimal"' : ''}>`;
+    return `<label>${esc(i.label)}${i.pending ? ' <em class="pend">wirkt nach Neustart</em>' : ''}${input}${i.help || i.kind === 'secret' ? `<small>${esc(i.help)}${i.kind === 'secret' && i.set ? ' Zum Löschen „-“ eingeben.' : ''}</small>` : ''}</label>`;
+  }).join('') + '</fieldset>').join('');
+  $('#prm-restart').disabled = !(d.pending && d.restart_ok);
+  $('#prm-info').textContent = d.pending
+    ? (d.restart_ok ? 'Geänderte Werte wirken erst nach einem Neustart der App (dauert etwa 10 s, der Roboter muss stehen).' : 'Geänderte Werte wirken erst nach einem Neustart der App.')
+    : 'Gespeichert wird auf dem Pi in data/params.json. Diese Werte gelten vor der env-Datei.';
+}
+$('#prm-save').onclick = async () => {
+  const body = {};
+  document.querySelectorAll('#prm [data-k]').forEach(el => {
+    const it = prmData.items.find(i => i.key === el.dataset.k);
+    if (it.kind === 'secret') { if (el.value) body[it.key] = el.value; }
+    else if (el.value !== it.value) body[it.key] = el.value;
+  });
+  if (!Object.keys(body).length) return toast('Nichts geändert.');
+  try { prmData = await call('PUT', '/api/params', body); renderParams(); toast('Parameter gespeichert.'); } catch (_) { /* Meldung kam schon */ }
+};
+$('#prm-restart').onclick = async () => {
+  if (!(await call('POST', '/api/params/restart').catch(() => null))) return;
+  toast('App startet neu …');
+  $('#prm-info').textContent = 'App startet neu …';
+  $('#prm-restart').disabled = true;
+  let n = 0;
+  const t = setInterval(async () => {
+    n++;
+    try { const d = await api.req('GET', '/api/params'); if (!d.pending || n > 30) { clearInterval(t); prmData = d; renderParams(); toast('Neue Parameter sind aktiv.'); } }
+    catch (_) { /* startet noch */ }
+  }, 2000);
+};
 
 // ---------- Software-Update (Knopf startet deploy/update.sh auf dem Pi) ----------
 let upd = null, updPoll = null, updFrom = null;
