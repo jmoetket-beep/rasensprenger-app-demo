@@ -704,7 +704,7 @@ h3{font-size:15px;margin:14px 0 6px}
 p{margin:0 0 6px}
 .small{font-size:13px;color:var(--mute)}
 
-#shell{height:100dvh;display:flex;flex-direction:column}
+#shell{position:fixed;inset:0;display:flex;flex-direction:column}
 #app{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
 
 #top{background:var(--head);color:#fff;padding:calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 12px) 6px calc(env(safe-area-inset-left) + 12px)}
@@ -943,20 +943,28 @@ body.sim #top{padding-top:6px}
 .kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
 .comp .btnrow{margin-bottom:10px}
 .warnbtn{border-color:#e0a020}
-.ask{border:2px solid #e0a020;border-radius:10px;padding:8px 10px;margin:0 0 10px;background:#fff8e6}
+.ask{border:2px solid #e0a020;border-radius:10px;padding:8px 10px;margin:0 0 10px;background:light-dark(#fff8e6,#3a2e10)}
 .ask p{margin:0 0 8px;font-size:14px}
 .testrun{font-size:14px;margin:0 0 10px;display:flex;gap:10px;align-items:center}
 .testres{font-size:14px;margin:0 0 10px;padding:6px 10px;border-radius:8px}
-.testres.ok{background:#e5f5eb}.testres.bad{background:#fdeceb}
+.testres.ok{background:light-dark(#e5f5eb,#123622)}.testres.bad{background:light-dark(#fdeceb,#3d1715)}
 /* Parameter-Seite */
 #prm fieldset{border:0;padding:0;margin:0 0 10px}
 #prm legend{font-weight:600;padding:0;margin:8px 0 6px}
 #prm label{display:grid;gap:3px;font-size:14px;margin-bottom:10px}
-#prm input,#prm select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:0}
+#prm input,#prm select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0}
 #prm small{color:var(--mute);font-size:12px}
-.pend{justify-self:start;font-style:normal;font-size:12px;color:#9a6a00;background:#fff3d0;border-radius:6px;padding:1px 6px}
+.pend{justify-self:start;font-style:normal;font-size:12px;color:light-dark(#9a6a00,#f3cf6a);background:light-dark(#fff3d0,#3a2e10);border-radius:6px;padding:1px 6px}
 #prm-box[hidden]{display:none}
 #p-params .box+.box{margin-top:12px}
+/* ein Speichern für die ganze Parameter-Seite, bleibt unten sichtbar */
+.savebar{position:sticky;bottom:-10px;display:flex;gap:10px;align-items:center;justify-content:space-between;margin:12px -12px -10px;padding:10px 12px;background:var(--bg);border-top:1px solid var(--line)}
+.savebar .btn{min-width:130px}
+#p-params input.changed,#p-params select.changed{border-color:var(--warn);box-shadow:0 0 0 2px color-mix(in srgb,var(--warn) 35%,transparent)}
+#prm-restart[hidden]{display:none}
+/* Handy/Tablet: Zoomen mit zwei Fingern, die Knöpfe würden Folgen/Fläche verdecken */
+@media (pointer:coarse){.leaflet-control-zoom{display:none}}
+@media (min-width:1000px) and (min-height:600px){.savebar{bottom:-14px;margin:12px -16px -14px;padding:10px 16px}}
 </style>
 </head>
 <body>
@@ -1109,18 +1117,18 @@ body.sim #top{padding-top:6px}
             <label>Schlauch auf der Trommel <span><input id="s-hose" type="number" step="5" min="5" max="500" inputmode="decimal"> m</span></label>
           </div>
           <p class="small" id="s-need"></p>
-          <button class="btn small" id="s-save">Speichern und Bahnen berechnen</button>
         </section>
         <section class="box" id="prm-box">
           <h3>Roboter und Hardware</h3>
           <p class="small" id="prm-backend"></p>
           <div id="prm"></div>
           <p class="small" id="prm-info"></p>
-          <div class="btnrow">
-            <button class="btn small go" id="prm-save">Speichern</button>
-            <button class="btn small" id="prm-restart" disabled>App neu starten</button>
-          </div>
+          <button class="btn small" id="prm-restart" disabled>App neu starten</button>
         </section>
+        <div class="savebar">
+          <span class="small" id="p-dirty">Keine Änderungen.</span>
+          <button class="btn go" id="p-save" disabled>Speichern</button>
+        </div>
       </section>
     </main>
 
@@ -2819,13 +2827,14 @@ function renderSettings() {
   $('#s-throw').value = mapData.settings.throw;
   $('#s-hradius').value = mapData.settings.hose_radius;
   spray.setRadius(+mapData.settings.throw || 1.8);
+  try { updateDirty(); } catch (_) { /* Seite noch nicht fertig geladen */ }
   const need = mapData.hose_needed || 0, by = mapData.hose_by_pattern || {}, pat = mapData.settings.pattern;
   document.querySelectorAll('#s-pattern button').forEach(b => {
     b.setAttribute('aria-pressed', String(b.dataset.p === pat));
     b.querySelector('small').textContent = by[b.dataset.p] != null ? by[b.dataset.p] + ' m Schlauch' : '';
   });
   $('#s-pattern-info').textContent = pat === 'comb'
-    ? 'Standard: Jede Bahn vorwärts hin und rückwärts auf dem Schlauch zurück, ohne zu wenden. Dabei rollt die Trommel auf, gesprengt wird in beide Richtungen.'
+    ? 'Standard: Jede Bahn vorwärts hin und rückwärts auf dem Schlauch zurück, ohne zu wenden. Dabei rollt die Trommel auf. Mehrere Bahnen können hintereinander ausgelegt werden; Wasser gibt es nur vorwärts und nur, wo es noch trocken ist.'
     : 'Bahn für Bahn im Zickzack. Der Schlauch bleibt auf dem ganzen Weg liegen, bis der Roboter rückwärts heimfährt und ihn aufrollt.';
   const edges = (mapData.lane_kind || []).filter(k => k === 'edge').length;
   const miss = mapData.skipped_m || 0, tot = mapData.lanes_m || 0;
@@ -2839,8 +2848,53 @@ $('#s-pattern').onclick = e => {
   if (state && ['running', 'returning', 'paused'].includes(state.mode)) return toast('Erst die laufende Mission beenden.');
   call('PUT', '/api/settings', { pattern: b.dataset.p }).then(m => toast(`Fahrmuster: ${b.firstChild.textContent}, ${m.hose_needed} m Schlauch.`));
 };
-$('#s-save').onclick = () => call('PUT', '/api/settings', { spacing: +$('#s-spacing').value, margin: +$('#s-margin').value, hose: +$('#s-hose').value, throw: +$('#s-throw').value, hose_radius: +$('#s-hradius').value })
-  .then(m => toast(`${m.lanes.length} Bahnen berechnet.`));
+// ---------- Ein Speichern-Knopf für die ganze Parameter-Seite ----------
+const SET_FIELDS = { spacing: '#s-spacing', margin: '#s-margin', hose: '#s-hose', throw: '#s-throw', hose_radius: '#s-hradius' };
+const num = v => +String(v).replace(',', '.');
+function settingsChanges() {
+  if (!mapData) return {};
+  const out = {};
+  for (const [k, sel] of Object.entries(SET_FIELDS)) {
+    const v = num($(sel).value);
+    if ($(sel).value !== '' && isFinite(v) && Math.abs(v - mapData.settings[k]) > 1e-9) out[k] = v;
+  }
+  return out;
+}
+function paramChanges() {
+  const out = {};
+  if (!prmData || !prmData.items) return out;
+  document.querySelectorAll('#prm [data-k]').forEach(el => {
+    const it = prmData.items.find(i => i.key === el.dataset.k);
+    if (!it) return;
+    if (it.kind === 'secret') { if (el.value) out[it.key] = el.value; }
+    else if (el.value !== it.value) out[it.key] = el.value;
+  });
+  return out;
+}
+function updateDirty() {
+  const n = Object.keys(settingsChanges()).length + Object.keys(paramChanges()).length;
+  $('#p-save').disabled = !n;
+  $('#p-dirty').textContent = n ? `${n} Wert${n > 1 ? 'e' : ''} geändert, noch nicht gespeichert.` : 'Keine Änderungen.';
+  document.querySelectorAll('#p-params input, #p-params select').forEach(el => {
+    const k = el.dataset.k || Object.keys(SET_FIELDS).find(f => SET_FIELDS[f] === '#' + el.id);
+    el.classList.toggle('changed', !!k && (k in settingsChanges() || k in paramChanges()));
+  });
+}
+$('#p-params').addEventListener('input', updateDirty);
+$('#p-params').addEventListener('change', updateDirty);
+$('#p-save').onclick = async () => {
+  const sc = settingsChanges(), pc = paramChanges();
+  const done = [];
+  if (Object.keys(sc).length) {
+    if (state && ['running', 'returning', 'paused'].includes(state.mode)) return toast('Erst die laufende Mission beenden.');
+    try { const m = await call('PUT', '/api/settings', sc); drawMap(m); done.push(`${m.lanes.length} Bahnen berechnet`); } catch (_) { return; }
+  }
+  if (Object.keys(pc).length) {
+    try { prmData = await call('PUT', '/api/params', pc); renderParams(); done.push(prmData.pending ? 'Hardware gespeichert, wirkt nach Neustart der App' : 'Hardware gespeichert'); } catch (_) { updateDirty(); return; }
+  }
+  toast(done.length ? 'Gespeichert: ' + done.join(', ') + '.' : 'Nichts geändert.');
+  updateDirty();
+};
 
 
 // ---------- Auf dem Luftbild einzeichnen und nachkorrigieren ----------
@@ -3249,8 +3303,16 @@ $('#comps').addEventListener('click', async e => {
 // ---------- Parameter-Seite (Hardware und Karte, data/params.json) ----------
 var prmLoaded = false, prmData = null;
 async function loadParams() {
-  try { prmData = await api.req('GET', '/api/params'); prmLoaded = true; } catch (_) { return; }
-  renderParams();
+  $('#prm-info').textContent = 'Lade Hardware-Parameter …';
+  try { prmData = await api.req('GET', '/api/params'); prmLoaded = true; }
+  catch (e) {
+    $('#prm').innerHTML = '';
+    $('#prm-info').textContent = `Hardware-Parameter konnten nicht geladen werden (${e.message || 'keine Verbindung'}). `
+      + 'Läuft auf dem Pi schon die neue Version? Seite neu laden oder Update ausführen.';
+    return;
+  }
+  try { renderParams(); } catch (e) { $('#prm-info').textContent = 'Anzeigefehler: ' + e.message; }
+  updateDirty();
 }
 function renderParams() {
   const d = prmData;
@@ -3266,20 +3328,11 @@ function renderParams() {
     return `<label>${esc(i.label)}${i.pending ? ' <em class="pend">wirkt nach Neustart</em>' : ''}${input}${i.help || i.kind === 'secret' ? `<small>${esc(i.help)}${i.kind === 'secret' && i.set ? ' Zum Löschen „-“ eingeben.' : ''}</small>` : ''}</label>`;
   }).join('') + '</fieldset>').join('');
   $('#prm-restart').disabled = !(d.pending && d.restart_ok);
+  $('#prm-restart').hidden = !d.restart_ok;
   $('#prm-info').textContent = d.pending
     ? (d.restart_ok ? 'Geänderte Werte wirken erst nach einem Neustart der App (dauert etwa 10 s, der Roboter muss stehen).' : 'Geänderte Werte wirken erst nach einem Neustart der App.')
     : 'Gespeichert wird auf dem Pi in data/params.json. Diese Werte gelten vor der env-Datei.';
 }
-$('#prm-save').onclick = async () => {
-  const body = {};
-  document.querySelectorAll('#prm [data-k]').forEach(el => {
-    const it = prmData.items.find(i => i.key === el.dataset.k);
-    if (it.kind === 'secret') { if (el.value) body[it.key] = el.value; }
-    else if (el.value !== it.value) body[it.key] = el.value;
-  });
-  if (!Object.keys(body).length) return toast('Nichts geändert.');
-  try { prmData = await call('PUT', '/api/params', body); renderParams(); toast('Parameter gespeichert.'); } catch (_) { /* Meldung kam schon */ }
-};
 $('#prm-restart').onclick = async () => {
   if (!(await call('POST', '/api/params/restart').catch(() => null))) return;
   toast('App startet neu …');
