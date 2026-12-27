@@ -983,6 +983,24 @@ body.sim #top{padding-top:6px}
 #map.picking{cursor:crosshair}
 #tabs:has(button.dev:not([hidden])) button{font-size:11.5px}
 @media(min-width:1000px){#tabs:has(button.dev:not([hidden])) button{font-size:12.5px}}
+
+/* Nachgebildetes Bediendisplay (nur Simulation, panelsim.js) */
+#panelsim{position:fixed;z-index:2500;left:50%;bottom:calc(env(safe-area-inset-bottom) + 8px);transform:translateX(-50%);
+  width:min(320px,calc(100vw - 16px));padding:8px 14px 10px;border-radius:16px;background:#e3dfd3;color:#2b2a26;
+  border:1px solid #bdb7a6;box-shadow:0 10px 30px rgb(0 0 0/.35);touch-action:none;user-select:none;-webkit-user-select:none}
+#panelsim[hidden]{display:none}
+#panelsim header{display:flex;align-items:center;justify-content:space-between;font-size:14px}
+#panelsim canvas{display:block;width:100%;height:auto;border-radius:4px;background:#101418}
+#panelsim button{border:0;cursor:pointer;touch-action:none;font:inherit;color:inherit}
+#panelsim .px{width:40px;height:36px;margin-right:-10px;background:none;font-size:22px;line-height:1}
+#panelsim .pk{display:grid;grid-template-columns:repeat(3,1fr);justify-items:center;margin:10px 0 8px}
+#panelsim .pk button{width:56px;height:56px;border-radius:50%;background:#12a04c;box-shadow:0 4px 0 #0a6a31,0 0 0 4px #c9c3b3}
+#panelsim .pk button.on{transform:translateY(3px);box-shadow:0 1px 0 #0a6a31,0 0 0 4px #c9c3b3}
+#panelsim p{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;font-size:12.5px}
+#panelsim .pb{min-height:36px;padding:0 12px;border-radius:8px;background:#cfc9b9}
+#panelsim .pb:active{background:#b9b2a0}
+#panelsim :focus-visible{outline:3px solid #1f5fa8;outline-offset:2px}
+@media (min-width:1000px) and (min-height:600px){#panelsim{left:20px;bottom:20px;transform:none}}
 </style>
 </head>
 <body>
@@ -1990,7 +2008,7 @@ body.sim #top{padding-top:6px}
           { id: 'valve', name: 'Ventil', state: 'ok', summary: this.valveOpen() ? 'offen' : 'zu', details: sim,
             tests: [{ id: 'valve', label: 'Ventil 3 s öffnen', danger: true, confirm: 'Das Ventil darf jetzt Wasser geben (Düse zeigt nicht auf Menschen oder Technik).' }] },
           { id: 'reel', name: 'Schlauchtrommel', state: 'missing', summary: 'noch nicht eingebaut (Motor und Drehgeber fehlen)', details: [['Abgerollt laut Planung', `${this.hoseOut.toFixed(1)} m`]], tests: [] },
-          { id: 'display', name: 'OLED-Statusdisplay', state: 'off', summary: 'in der Simulation nicht vorhanden', details: [], tests: [] },
+          { id: 'panel', name: 'Bediendisplay (ESP32)', state: 'ok', summary: 'nachgebildet, oben über „Display“ öffnen', details: [], tests: [] },
           { id: 'pi', name: 'Raspberry Pi', state: 'off', summary: 'in der Simulation nicht vorhanden (läuft im Browser)', details: [], tests: [] },
         ],
       };
@@ -2548,6 +2566,309 @@ body.sim #top{padding-top:6px}
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>
+/* Nachgebildetes Bediendisplay (ESP32 mit drei Tasten) für die Simulation im Browser.
+ *
+ * Gleiche Bildschirme, Belegung und Zeiten wie am Gerät. Bei Änderungen dort hier nachziehen:
+ *   server/panel.py              Inhalt, Belegung, Fahrmodus  (Abgleich: tests/test_panel_sim.py)
+ *   firmware/panel/main/keys.hpp Tastenlogik
+ *   firmware/panel/main/ui.hpp   Zeichnen
+ */
+(function (global) {
+  'use strict';
+  const GREEN = '1B7F3B', RED = 'B3261E', BLUE = '1F5FA8', AMBER = '9A6200', GREY = '37474F', PURPLE = '6A3FA0';
+  const TITLES = {
+    idle: ['BEREIT', GREEN], manual: ['MANUELL', PURPLE], recording: ['EINMESSEN', PURPLE],
+    running: ['SPRENGT', BLUE], paused: ['PAUSE', AMBER], returning: ['RÜCKFAHRT', BLUE],
+    estop: ['NOT-AUS', RED], error: ['FEHLER', RED], abline: ['AB-TEST', PURPLE],
+  };
+  const DAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  const PRESS = 0, HOLD = 1, DRIVE = 2, BOTH = 3;
+  const ACTIONS = {
+    start: ['Start', HOLD, GREEN, 'halten'], resume: ['Weiter', HOLD, GREEN, 'halten'],
+    reset: ['Freigeben', HOLD, GREEN, 'halten'], home: ['Parken', HOLD, BLUE, 'halten'],
+    pause: ['Pause', PRESS, AMBER, ''], estop: ['Not-Aus', PRESS, RED, ''],
+    drive: ['Fahren', HOLD, PURPLE, 'halten'],
+    left: ['Links', DRIVE, BLUE, 'Motor'], right: ['Rechts', DRIVE, BLUE, 'Motor'],
+    'gear,exit': ['Gang', BOTH, PURPLE, 'lang: Ende'],
+  };
+  const GEARS = [['Vorwärts langsam', 1, 0.15], ['Vorwärts schnell', 1, 0.4], ['Rückwärts langsam', -1, 0.15], ['Rückwärts schnell', -1, 0.4]];
+  const DRIVE_MODES = ['idle', 'manual', 'recording'];
+  const HOLD_MS = 1000, DRIVE_IDLE = 60000, NOTE_MS = 5000, HALF_TRACK = 0.5;
+  const MAX_V = 0.7, MAX_W = 1.4;   // wie robot.py
+
+  function buttons(mode, canStart, canPark, canDrive) {
+    const park = canPark ? 'home' : null;
+    if (mode === 'idle') return [canStart ? 'start' : null, canDrive ? 'drive' : 'estop', park];
+    if (mode === 'running') return [null, 'pause', park];
+    if (mode === 'returning') return [null, 'pause', null];
+    if (mode === 'paused') return ['resume', 'estop', park];
+    if (mode === 'estop' || mode === 'error') return ['reset', mode === 'error' ? 'estop' : null, null];
+    if (mode === 'recording' && canDrive) return [null, 'drive', null];
+    return [null, 'estop', null];
+  }
+
+  function screen(s, blocker, error, note, points, canPark) {
+    const mode = s.mode;
+    let [title, color] = TITLES[mode] || [mode.toUpperCase(), GREY];
+    const rtk = { fixed: 'RTK fix', float: 'RTK float' }[s.rtk] || 'kein RTK';
+    const gps = `${rtk}, ${s.sats} Satelliten`;
+    const hose = `Schlauch ${s.hose.out.toFixed(0)} von ${(+s.hose.max).toFixed(0)} m`;
+    const water = s.valve ? 'Wasser AN' : 'Wasser aus';
+    let progress = -1, lines;
+    if (mode === 'estop') lines = ['Motoren aus, Wasser zu.', 'Zum Freigeben die linke Taste halten.'];
+    else if (mode === 'error') lines = [error || 'Angehalten.'];
+    else if (mode === 'idle') {
+      if (blocker) { title = 'WARTET'; color = GREY; }
+      lines = [blocker || 'Startklar', gps];
+      if (s.next_run) {
+        const n = new Date(s.next_run), z = v => String(v).padStart(2, '0');
+        lines.push(`Zeitplan ${DAYS[n.getDay()]} ${z(n.getHours())}:${z(n.getMinutes())}`);
+      }
+    } else if (mode === 'recording') lines = [`${points || 0} Punkte`, gps];
+    else if (mode === 'manual' || mode === 'abline') lines = [gps, water, hose];
+    else {
+      lines = ['Zur Parkposition'];
+      if (s.lane) {
+        lines = [`Bahn ${s.lane.i} von ${s.lane.n}`];
+        progress = Math.round(100 * (s.lane.i - 1) / s.lane.n);
+      }
+      lines.push(water, hose, gps);
+    }
+    if (note) lines = [note];
+    return { title, right: 'SIMULATION', color, progress, lines, buttons: buttons(mode, !blocker, canPark, true) };
+  }
+
+  function driveScreen(gear, right, points) {
+    const [name, sign, speed] = GEARS[gear];
+    const lines = [name, `${speed.toFixed(2)} m/s`.replace('.', ','), 'Beide Tasten = geradeaus'];
+    if (points != null) lines.push(`Einmessen: ${points} Punkte`);
+    return { title: 'FAHREN', right, color: sign > 0 ? BLUE : AMBER, progress: -1, lines, buttons: ['left', 'gear,exit', 'right'] };
+  }
+
+  // ---------- Fahrmodus und Befehle (wie panel.Control) ----------
+  class Control {
+    constructor(sim) {
+      this.sim = sim;
+      this.driving = false; this.gear = 0; this.driveT = 0; this.moving = false;
+      this.note = null; this.noteUntil = 0; this.last = null; this.block = null; this.blockKey = null;
+      sim.subscribe(m => { if (m.type === 'state') this.last = m; });
+    }
+    joy(x, y) { this.sim.send({ type: 'joy', x, y }); }
+    startDrive() {
+      this.driving = true; this.gear = 0; this.driveT = performance.now();
+      this.speedBefore = this.sim.speed;
+      this.sim.speed = 1;               // im Zeitraffer wäre der Roboter nicht zu lenken
+      if (this.sim.mode === 'idle') this.sim.mode = 'manual';
+      this.joy(0, 0);
+    }
+    endDrive() {
+      this.driving = false;
+      if (this.moving) { this.moving = false; this.joy(0, 0); }
+      if (this.sim.mode === 'manual') this.sim.mode = 'idle';
+      if (this.sim.speed === 1) this.sim.speed = this.speedBefore;
+    }
+    drive(bits) {
+      if (!this.driving || !DRIVE_MODES.includes(this.sim.mode)) return;
+      if (!bits) { if (this.moving) { this.moving = false; this.joy(0, 0); } return; }
+      const [, sign, speed] = GEARS[this.gear];
+      const left = sign * speed * (bits & 1), right = sign * speed * (bits >> 1);
+      this.moving = true; this.driveT = performance.now();
+      this.joy(-((right - left) / (2 * HALF_TRACK)) / MAX_W, (left + right) / 2 / MAX_V);
+    }
+    tick() {
+      if (!this.driving) return;
+      const now = performance.now();
+      if (!DRIVE_MODES.includes(this.sim.mode) || now - this.driveT > DRIVE_IDLE) this.endDrive();
+      else if (!this.moving && this.sim.clock - this.sim.joy.t > 1000) this.joy(0, 0);
+    }
+    blocker() {   // plant die ganze Mission, deshalb nur bei geänderter Lage
+      const s = this.sim, key = [s.rtk, s.batt < 20, s.p[0].toFixed(1), s.p[1].toFixed(1), s.th.toFixed(1), s.trail.length,
+        s.lanes.length, JSON.stringify(s.map.settings), String(s.map.park)].join();
+      if (key !== this.blockKey) { this.blockKey = key; this.block = s.cannotStart(); }
+      return this.block;
+    }
+    current() {
+      const s = this.sim, st = this.last;
+      if (!st) return null;
+      const now = { ...st, mode: s.mode, rtk: s.rtk };
+      const points = s.rec ? s.rec.pts.length : null;
+      if (this.driving) return driveScreen(this.gear, 'SIMULATION', points);
+      const err = s.errors.find(m => m.level === 'error');
+      return screen(now, s.mode === 'idle' ? this.blocker() : null, err && err.msg,
+        performance.now() < this.noteUntil ? this.note : null, points, !!s.map.park);
+    }
+    press(cmd) {
+      const s = this.sim;
+      if (cmd === 'gear' || cmd === 'exit') {
+        if (this.driving && !this.moving) {
+          this.driveT = performance.now();
+          if (cmd === 'gear') this.gear = (this.gear + 1) % GEARS.length; else this.endDrive();
+        }
+        return;
+      }
+      if (cmd !== 'estop' && (this.driving || !buttons(s.mode, true, true, true).includes(cmd))) return;
+      s.log('info', `Taste am Roboter: ${ACTIONS[cmd][0]}.`);
+      if (cmd === 'drive') { this.startDrive(); return; }
+      try {
+        s.command(cmd, (_c, detail) => { throw new Error(detail); });
+        this.note = null; this.noteUntil = 0;
+      } catch (e) { this.note = e.message; this.noteUntil = performance.now() + NOTE_MS; }
+      s.publish();
+    }
+  }
+
+  // ---------- Tasten (wie keys.hpp, ohne Entprellen) ----------
+  const K_NONE = 0, K_LEFT = 1, K_MID = 2, K_RIGHT = 3, K_BOTH = 4;
+  class Keys {
+    constructor(onPress, onDrive) {
+      this.onPress = onPress; this.onDrive = onDrive;
+      this.key = K_NONE; this.since = 0; this.armed = null; this.armedKey = -1; this.bits = 0; this.lastDrive = 0;
+      this.shown = [false, false, false];
+    }
+    held(now) { return (now - this.since) / HOLD_MS; }
+    update(down, now, btns) {   // down: [links, Mitte, rechts]
+      // Verdrahtung: Die Mitte verbindet beide Leitungen, zusammen mit einer anderen sieht es aus wie links + rechts
+      const [l, m, r] = down, k = (l && r) || (m && (l || r)) ? K_BOTH : m ? K_MID : l ? K_LEFT : r ? K_RIGHT : K_NONE;
+      const kind = c => c ? ACTIONS[c][1] : null;
+      const driving = kind(btns[0]) === DRIVE;
+      if (k !== this.key) {
+        if (k === K_NONE && this.armed && kind(this.armed) === BOTH) this.onPress(this.armed.split(',')[0]);
+        this.key = k; this.since = now; this.armed = null; this.armedKey = -1; this.shown = [false, false, false];
+        const was = this.bits;
+        this.bits = 0;
+        if (driving && k !== K_MID) {
+          this.bits = (k === K_LEFT || k === K_BOTH ? 1 : 0) | (k === K_RIGHT || k === K_BOTH ? 2 : 0);
+          this.shown = [!!(this.bits & 1), false, !!(this.bits & 2)];
+          this.lastDrive = -1e9;
+        } else if (k !== K_NONE) {
+          this.armedKey = k === K_LEFT ? 0 : k === K_RIGHT ? 2 : 1;
+          const cmd = btns[this.armedKey];
+          if (cmd) {
+            this.shown[this.armedKey] = true;
+            if (kind(cmd) === PRESS) this.onPress(cmd);
+            else if (kind(cmd) !== DRIVE) this.armed = cmd;
+          }
+        }
+        if (was && !this.bits) this.onDrive(0);
+      } else if (this.armed) {
+        if (btns[this.armedKey] !== this.armed) { this.armed = null; this.shown = [false, false, false]; }
+        else if (now - this.since >= HOLD_MS) {
+          const parts = this.armed.split(',');
+          this.armed = null;
+          this.onPress(parts[parts.length - 1]);
+        }
+      }
+      if (this.bits && !driving) { this.bits = 0; this.shown = [false, false, false]; this.onDrive(0); }
+      if (this.bits && now - this.lastDrive > 80) { this.lastDrive = now; this.onDrive(this.bits); }
+    }
+  }
+
+  // ---------- Zeichnen (wie ui.hpp, 320 x 240) ----------
+  const FONT = '"DejaVu Sans",Verdana,sans-serif';
+  const BIG = `bold 30px ${FONT}`, MID = `22px ${FONT}`, SMALL = `bold 16px ${FONT}`;
+  function draw(c, s, shown, held) {
+    const W = 320, H = 240;
+    const width = (f, t) => { c.font = f; return c.measureText(t).width; };
+    const fit = (f, t, w) => { if (width(f, t) <= w) return t; while (t && width(f, t + '…') > w) t = t.slice(0, -1); return t + '…'; };
+    const text = (f, t, x, y, col, align) => { c.font = f; c.fillStyle = col; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(t, x, y); };
+    c.fillStyle = '#101418'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#' + s.color; c.fillRect(0, 0, W, 50);
+    text(SMALL, s.right, W - 10, 26, '#fff', 'right');
+    text(BIG, fit(BIG, s.title, W - 30 - width(SMALL, s.right)), 10, 26, '#fff', 'left');
+    if (s.progress >= 0) {
+      c.fillStyle = '#2A3138'; c.fillRect(0, 50, W, 6);
+      c.fillStyle = '#4FC3F7'; c.fillRect(0, 50, W * Math.min(100, s.progress) / 100, 6);
+    }
+    const rows = [];
+    for (const line of s.lines.slice(0, 4)) {
+      let cur = '';
+      for (const word of line.split(' ')) {
+        const t = cur ? cur + ' ' + word : word;
+        if (cur && width(MID, t) > W - 20) { rows.push(cur); cur = word; } else cur = t;
+      }
+      rows.push(cur);
+    }
+    if (rows.length > 4) { rows.length = 4; rows[3] += ' …'; }
+    rows.forEach((r, i) => text(MID, fit(MID, r, W - 20), 10, 74 + i * 31, '#F2F4F5', 'left'));
+    s.buttons.forEach((cmd, i) => {
+      if (!cmd) return;
+      const [label, kind, color, hint] = ACTIONS[cmd], x = 2 + i * 106, y = 190, w = 104, h = 48;
+      c.fillStyle = '#' + color; c.beginPath(); c.roundRect(x, y, w, h, 6); c.fill();
+      if (shown[i]) {
+        c.fillStyle = '#fff';
+        c.fillRect(x + 4, y + h - 8, kind === HOLD || kind === BOTH ? (w - 8) * Math.min(1, held) : w - 8, 5);
+        c.strokeStyle = '#fff'; c.lineWidth = 1; c.stroke();
+      }
+      text(SMALL, fit(SMALL, label, w - 8), x + w / 2, y + (hint ? 15 : 22), '#fff', 'center');
+      if (hint && !shown[i]) text(SMALL, fit(SMALL, hint, w - 8), x + w / 2, y + 34, '#D0D6DA', 'center');
+    });
+  }
+
+  // ---------- Gehäuse auf der Seite ----------
+  class PanelSim {
+    constructor(sim, onToggle) {
+      this.onToggle = onToggle || (() => {});
+      this.control = new Control(sim);
+      this.keys = new Keys(cmd => this.control.press(cmd), bits => this.control.drive(bits));
+      this.down = [new Set(), new Set(), new Set()];
+      const el = this.el = document.createElement('section');
+      el.id = 'panelsim'; el.hidden = true;
+      el.setAttribute('aria-label', 'Bediendisplay am Roboter');
+      el.innerHTML = `<header><b>Display am Roboter</b><button class="px" aria-label="Display schließen">×</button></header>
+        <canvas width="640" height="480" role="img" aria-label="Anzeige des Displays"></canvas>
+        <div class="pk">${['Linker', 'Mittlerer', 'Rechter'].map((n, i) => `<button data-i="${i}" aria-label="${n} Knopf"></button>`).join('')}</div>
+        <p><button class="pb">links + rechts</button><span>Am PC: Tasten 1, 2, 3</span></p>`;
+      document.body.append(el);
+      this.canvas = el.querySelector('canvas');
+      this.ctx = this.canvas.getContext('2d');
+      this.ctx.scale(2, 2);
+      el.querySelector('.px').onclick = () => this.toggle(false);
+      const wire = (b, list) => {
+        b.addEventListener('pointerdown', e => {
+          e.preventDefault();
+          try { b.setPointerCapture(e.pointerId); } catch (_) { /* egal */ }
+          list.forEach(i => this.down[i].add('p' + e.pointerId)); this.frame();
+        });
+        const up = e => { list.forEach(i => this.down[i].delete('p' + e.pointerId)); this.frame(); };
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => b.addEventListener(t, up));
+        b.addEventListener('contextmenu', e => e.preventDefault());
+      };
+      el.querySelectorAll('.pk button').forEach(b => wire(b, [+b.dataset.i]));
+      wire(el.querySelector('.pb'), [0, 2]);
+      document.addEventListener('keydown', e => {
+        const i = '123'.indexOf(e.key);
+        if (el.hidden || i < 0 || e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,select,textarea')) return;
+        e.preventDefault(); this.down[i].add('k'); this.frame();
+      });
+      document.addEventListener('keyup', e => { const i = '123'.indexOf(e.key); if (e.key.length === 1 && i >= 0) { this.down[i].delete('k'); this.frame(); } });
+      window.addEventListener('blur', () => this.release());
+      document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
+      setInterval(() => this.frame(), 40);
+    }
+    release() { this.down.forEach(d => d.clear()); this.frame(); }
+    toggle(on = this.el.hidden) {
+      this.release();
+      if (!on && this.control.driving) this.control.endDrive();
+      this.el.hidden = !on;
+      this.onToggle(on);
+    }
+    frame() {
+      const now = performance.now(), before = this.control.current();
+      if (!before) return;
+      this.control.tick();
+      const down = this.down.map(d => d.size > 0);
+      this.keys.update(down, now, before.buttons);
+      if (this.el.hidden) return;
+      this.el.querySelectorAll('.pk button').forEach((b, i) => b.classList.toggle('on', down[i]));
+      draw(this.ctx, this.control.current(), this.keys.shown, this.keys.held(now));
+    }
+  }
+
+  global.PanelSim = PanelSim;
+  if (typeof module !== 'undefined') module.exports = { buttons, screen, driveScreen, ACTIONS, GEARS, Keys, Control };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
 /* Rasensprenger-Roboter: Handy-Oberfläche.
  * Spricht per REST + WebSocket mit dem Server auf dem Pi, oder – wenn sim.js
  * geladen ist – mit dem simulierten Roboter im Browser. */
@@ -2581,6 +2902,10 @@ const api = {
     if (SIM) {
       this.sim = new window.RobotSim();
       window.robotSim = this.sim;
+      if (window.PanelSim) {
+        panelSim = new window.PanelSim(this.sim, () => state && renderSimbar());
+        if (matchMedia('(min-width:1000px) and (min-height:600px)').matches) panelSim.toggle(true);
+      }
       setConn(true, 'Simulation');
       this.sim.subscribe(m => this.emit(m));
       return;
@@ -3372,6 +3697,7 @@ $('#virt-btn').onclick = () => call('POST', '/api/virtual', { on: !(state && sta
   .then(r => toast(r.virtual ? 'Simulation gestartet, Motoren aus.' : 'Simulation beendet.')).catch(() => {});
 
 let simbarBuilt = false;
+var panelSim;   // nachgebildetes Bediendisplay, nur in der Browser-Simulation; var: renderSimbar läuft früh
 function renderSimbar() {
   const bar = $('#simbar');
   if (!simbarBuilt) {
@@ -3379,6 +3705,7 @@ function renderSimbar() {
     bar.hidden = false;
     bar.innerHTML = `<strong>Simulation</strong><span id="sim-time"></span>${state.virtual ? '<button data-v="off">Beenden</button>' : ''}
       <span class="sp" role="group" aria-label="Zeitraffer">${[1, 10, 30, 60].map(f => `<button data-f="${f}">${f}×</button>`).join('')}</span>
+      ${panelSim ? '<button data-d aria-pressed="false">Display</button>' : ''}
       <details><summary>Störung</summary><div class="menu">
         <button data-a="rtk">RTK-Empfang stören</button>
         <button data-a="hose">Schlauch verhakt sich</button>
@@ -3389,11 +3716,13 @@ function renderSimbar() {
     bar.onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.v) return $('#virt-btn').click();
+      if ('d' in b.dataset) return panelSim.toggle();
       if (b.dataset.f) simCall({ speedup: +b.dataset.f });
       if (b.dataset.a) { simCall({ action: b.dataset.a }); b.closest('details').open = false; }
     };
   }
   $('#sim-time').textContent = timeStr(state.time);
+  if (panelSim) bar.querySelector('[data-d]').setAttribute('aria-pressed', String(!panelSim.el.hidden));
   bar.querySelectorAll('[data-f]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.f === state.speedup)));
 }
 function simCall(o) {
