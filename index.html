@@ -729,6 +729,19 @@ p{margin:0 0 6px}
 #follow{top:10px}
 #fit{top:54px}
 #follow[aria-pressed=true]{background:var(--water);color:#fff}
+#cambtn{top:98px}
+#cambtn[aria-pressed=true]{background:var(--water);color:#fff}
+#cam{position:absolute;z-index:510;left:10px;top:10px;margin:0;width:min(46%,320px);background:#000;border-radius:10px;
+  overflow:hidden;box-shadow:0 1px 6px rgba(0,0,0,.45)}
+#cam.big{right:90px;bottom:10px;width:auto;display:flex;flex-direction:column}
+#cam.big img{flex:1 1 auto;min-height:0;height:0;aspect-ratio:auto}
+#cam [hidden]{display:none!important}
+#cam img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#111}
+#cam figcaption{display:flex;align-items:center;gap:4px;padding:3px 4px;background:rgba(0,0,0,.65);color:#fff;font-size:12px}
+#cam-msg{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cam .seg{display:flex;gap:2px;margin:0}
+#cam button{min-height:28px;padding:0 7px;border:0;border-radius:6px;background:rgba(255,255,255,.15);color:#fff;font-size:12px}
+#cam button[aria-pressed=true]{background:var(--water)}
 #lanebadge{position:absolute;z-index:500;left:10px;bottom:10px;background:var(--card);border-radius:10px;padding:5px 10px;font-size:14px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 
 #controls{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr);gap:8px;padding:8px 12px 2px}
@@ -980,6 +993,7 @@ body.sim #top{padding-top:6px}
 .abres{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
 .abres th,.abres td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right}
 .abres th:nth-child(2),.abres td:nth-child(2){text-align:left}
+.abres tr.best td{background:color-mix(in srgb,var(--water) 18%,transparent);font-weight:650}
 #map.picking{cursor:crosshair}
 #tabs:has(button.dev:not([hidden])) button{font-size:11.5px}
 @media(min-width:1000px){#tabs:has(button.dev:not([hidden])) button{font-size:12.5px}}
@@ -1026,6 +1040,19 @@ body.sim #top{padding-top:6px}
       <button id="follow" class="mapbtn" aria-pressed="false" title="Roboter folgen">Folgen</button>
       <button id="fit" class="mapbtn" title="Ganze Fläche zeigen">Fläche</button>
       <div id="lanebadge" hidden></div>
+      <button id="cambtn" class="mapbtn" aria-pressed="false" title="Kamerabild zeigen" hidden>Kamera</button>
+      <figure id="cam" hidden>
+        <img id="cam-img" alt="Kamerabild">
+        <figcaption>
+          <span id="cam-msg"></span>
+          <span class="seg" id="cam-sel" role="group" aria-label="Welche Kamera">
+            <button data-c="auto" aria-pressed="true" title="vorwärts vorn, rückwärts hinten">Auto</button>
+            <button data-c="front" aria-pressed="false">Vorn</button>
+            <button data-c="rear" aria-pressed="false">Hinten</button>
+          </span>
+          <button id="cam-big" title="Größer / kleiner">⤢</button>
+        </figcaption>
+      </figure>
     </div>
 
     <section id="controls">
@@ -1115,6 +1142,7 @@ body.sim #top{padding-top:6px}
       <section class="panel" id="p-status" hidden>
         <h2>Status</h2>
         <dl class="stats" id="stats"></dl>
+        <button class="btn small" id="b-hose-reset">Schlauch zurücksetzen</button>
         <h3>Meldungen</h3>
         <ul class="log" id="log"></ul>
       </section>
@@ -1139,6 +1167,10 @@ body.sim #top{padding-top:6px}
         <h2>Parameter</h2>
         <section class="box">
           <h3>Bahnen und Schlauch</h3>
+          <div id="nohose-row">
+            <label class="switch"><input type="checkbox" id="s-nohose"> <span>Testbetrieb ohne Schlauch</span></label>
+            <p class="small">Fährt nur die Bahnen (Zickzack) und vorwärts zur Parkposition, ohne Schlauch abzulegen oder aufzurollen. Grenzen, Sperrzonen und alle Sicherheitsstopps gelten weiter.</p>
+          </div>
           <p class="lbl">Fahrmuster</p>
           <div class="seg pattern" id="s-pattern" role="group" aria-label="Fahrmuster">
             <button data-p="comb" aria-pressed="false">Hin und zurück<small></small></button>
@@ -1183,11 +1215,13 @@ body.sim #top{padding-top:6px}
         </div>
         <p class="small" id="ab-len"></p>
         <div class="form2">
-          <label>Tempo <span><input id="ab-v" type="number" step="0.05" min="0.05" max="0.6" value="0.3" inputmode="decimal"> m/s</span></label>
+          <label>Tempo <span><input id="ab-v" type="number" step="0.01" min="0.03" max="0.6" value="0.1" inputmode="decimal"> m/s</span></label>
           <label>Durchgänge <span><input id="ab-n" type="number" step="1" min="1" max="20" value="2" inputmode="numeric"></span></label>
-          <label>Vorausschau <span><input id="ab-look" type="number" step="0.1" min="0.2" max="3" value="0.6" inputmode="decimal"> m</span></label>
-          <label>Lenkverstärkung <span><input id="ab-gain" type="number" step="0.1" min="0.3" max="8" value="2.5" inputmode="decimal"></span></label>
+          <label>Vorausschau <span><input id="ab-look" type="number" step="0.1" min="0.2" max="3" value="1.0" inputmode="decimal"> m</span></label>
+          <label>Lenkverstärkung <span><input id="ab-gain" type="number" step="0.1" min="0.1" max="8" value="2.5" inputmode="decimal"></span></label>
         </div>
+        <p class="small">Vorgabe sind die Werte aus dem Normalbetrieb (Parameter → Lenkung im Automatikbetrieb).
+          Zum Abstimmen immer nur einen Wert ändern und die RMS-Werte unten vergleichen.</p>
         <label class="switch"><input type="checkbox" id="ab-back" checked> <span>Zurück rückwärts (wie auf dem Schlauch), sonst wenden</span></label>
         <p class="small">Der Roboter fährt zuerst geradeaus zu A (höchstens 20 m, Weg freihalten), dann A→B, B→A … Er hält an, wenn er mehr als 1,5 m neben die Linie gerät oder RTK verliert.</p>
         <div class="btnrow">
@@ -1199,6 +1233,10 @@ body.sim #top{padding-top:6px}
         <p class="small" id="ab-end"></p>
         <div class="tablewrap"><table class="abres" id="ab-res"><thead><tr><th>#</th><th>Richtung</th><th title="größte Querabweichung">max</th><th title="Streuung nach dem ersten Meter">RMS</th><th title="mittlere Abweichung, + = links">Mittel</th><th title="mittlerer Richtungsfehler">Richt.</th><th>Tempo</th></tr></thead><tbody></tbody></table></div>
         <p class="small">Querabweichung in cm, + = links der Fahrrichtung. RMS, Mittel und Richtungsfehler ab 1 m nach dem Start eines Durchgangs.</p>
+        <h3>Vergleich der Läufe</h3>
+        <p class="small">Jeder fertige Lauf landet hier (nur auf diesem Gerät). Kleinster RMS = ruhigste Spur.</p>
+        <div class="tablewrap"><table class="abres" id="ab-hist"><thead><tr><th>Zeit</th><th>Vorausschau</th><th>Verst.</th><th>Tempo</th><th>RMS</th><th>max</th><th></th></tr></thead><tbody></tbody></table></div>
+        <div class="btnrow"><button class="btn small" id="ab-hist-clear">Liste leeren</button></div>
       </section>
     </main>
 
@@ -1976,6 +2014,8 @@ body.sim #top{padding-top:6px}
       this.schedule = { enabled: true, days: [0, 1, 2, 3, 4, 5, 6], start: '22:00', lane_min: 2 };
       this.p = this.map.park.slice();
       this.th = -Math.PI / 2; // schaut nach Süden in den Garten
+      this.steer = { look: 1.0, gain: 2.5 };   // wie Parameter STEER_LOOKAHEAD / STEER_GAIN
+      try { Object.assign(this.steer, JSON.parse(localStorage.getItem('sim_steer')) || {}); } catch (_) { /* Vorgabe */ }
       this.v = 0; this.w = 0;
       this.mode = 'idle'; this.pausedFrom = null;
       this.path = []; this.seg = 0;
@@ -2008,7 +2048,8 @@ body.sim #top{padding-top:6px}
           { id: 'valve', name: 'Ventil', state: 'ok', summary: this.valveOpen() ? 'offen' : 'zu', details: sim,
             tests: [{ id: 'valve', label: 'Ventil 3 s öffnen', danger: true, confirm: 'Das Ventil darf jetzt Wasser geben (Düse zeigt nicht auf Menschen oder Technik).' }] },
           { id: 'reel', name: 'Schlauchtrommel', state: 'missing', summary: 'noch nicht eingebaut (Motor und Drehgeber fehlen)', details: [['Abgerollt laut Planung', `${this.hoseOut.toFixed(1)} m`]], tests: [] },
-          { id: 'panel', name: 'Bediendisplay (ESP32)', state: 'ok', summary: 'nachgebildet, oben über „Display“ öffnen', details: [], tests: [] },
+          { id: 'panel', name: 'Bediendisplay (ESP32)', state: 'ok', summary: 'nachgebildet, oben über „Display“ öffnen', details: [['Programm auf dem Display', '3 (aktuell)']],
+            tests: [{ id: 'panel_flash', label: 'Programm aufspielen (1 min)', confirm: 'Der Roboter steht. Etwa eine Minute lang sind Anzeige und Tasten am Roboter aus, auch der Not-Aus am Display.', go: 'Ja, aufspielen', busy: 'Programm wird aufgespielt, Kabel nicht abziehen …' }] },
           { id: 'pi', name: 'Raspberry Pi', state: 'off', summary: 'in der Simulation nicht vorhanden (läuft im Browser)', details: [], tests: [] },
         ],
       };
@@ -2061,9 +2102,16 @@ body.sim #top{padding-top:6px}
         }
         if (tid === 'motor_spin') return { ok: true, msg: 'Simulation: beide Räder drehten vorwärts und rückwärts.', details: [['Vorwärts links / rechts', '38 / 37 U/min'], ['Rückwärts links / rechts', '-37 / -38 U/min']] };
         if (tid === 'valve') return { ok: true, msg: 'Simulation: Ventil war 3 s offen und ist wieder zu.', details: [] };
+        if (tid === 'panel_flash') return { ok: true, msg: 'Simulation: Programm aufgespielt.', details: [] };
         return { ok: true, msg: 'Simulation: Test bestanden.', details: [] };
       }
-      if (key === 'GET /api/params') return { items: null };
+      if (key === 'GET /api/params') return { items: null, steer: { ...this.steer } };
+      if (key === 'PUT /api/params') {
+        const b = body || {}, f = (x, lo, hi, d) => (isFinite(+x) && x !== '' ? Math.max(lo, Math.min(hi, +x)) : d);
+        this.steer = { look: f(b.STEER_LOOKAHEAD, 0.2, 3, this.steer.look), gain: f(b.STEER_GAIN, 0.1, 8, this.steer.gain) };
+        try { localStorage.setItem('sim_steer', JSON.stringify(this.steer)); } catch (_) { /* egal */ }
+        return { items: null, steer: { ...this.steer } };
+      }
       if (key === 'GET /api/schedule') return this.scheduleOut();
       if (key === 'PUT /api/schedule') {
         const s = body || {};
@@ -2118,6 +2166,9 @@ body.sim #top{padding-top:6px}
           if (m === 'estop') fail(409, 'Erst Not-Aus quittieren.');
           if (m === 'recording') this.rec = null;
           this.goHome('Fahre zur Parkposition.'); return { ok: true };
+        case 'hose_reset':
+          if (m !== 'idle' && m !== 'error' && m !== 'estop') fail(409, 'Nur wenn der Roboter steht (keine Mission, kein Einmessen).');
+          this.resetHose(); this.log('info', 'Schlauch zurückgesetzt: gilt als ganz aufgerollt.'); return { ok: true };
         case 'estop':
           if (this.ab) this.ab.active = false;
           this.mode = 'estop'; this.path = []; this.rec = null; this.v = this.w = 0;
@@ -2399,8 +2450,8 @@ body.sim #top{padding-top:6px}
       const num = (x, d) => (isFinite(+x) ? +x : d);
       const v = Math.max(0.05, Math.min(AB_MAX_V, num(b.v, 0.3)));
       const passes = Math.max(1, Math.min(20, Math.round(num(b.passes, 2))));
-      const look = Math.max(0.2, Math.min(3, num(b.look, 0.6)));
-      const gain = Math.max(0.3, Math.min(8, num(b.gain, 2.5)));
+      const look = Math.max(0.2, Math.min(3, num(b.look, this.steer.look)));
+      const gain = Math.max(0.1, Math.min(8, num(b.gain, this.steer.gain)));
       const back = b.back !== false;
       const path = [];
       if (dA > 0.2) path.push({ a: this.p.slice(), b: A, spray: false, lane: -1, v: Math.min(v, 0.3), approach: true });
@@ -2468,9 +2519,20 @@ body.sim #top{padding-top:6px}
         cur: ab.cur ? { i: ab.cur.i + 1, dir: ab.cur.dir, max_cm: Math.round(ab.cur.max * 1000) / 10 } : null };
     }
 
+    resetHose() {
+      const park = this.map.park;
+      this.trail = [(park && dist(park, this.p) <= 2 ? park : this.p).slice()];
+      this.hoseOut = dist(this.trail[0], this.p); this.hoseGrowing = false; this.hoseStuck = false; this.tension = 0.1;
+    }
+
     follow() {
       const s = this.path[this.seg];
       if (!s) return [0, 0];
+      if (s.home && this.map.park && dist(this.p, this.map.park) <= 2) {
+        this.mode = 'idle'; this.path = []; this.resetHose();
+        this.log('info', 'In der Parkposition angekommen (Umkreis 2 m), Schlauch gilt als aufgerollt.');
+        return [0, 0];
+      }
       const toEnd = dist(this.p, s.b);
       const l0 = dist(s.a, s.b) || 1, t0 = ((this.p[0] - s.a[0]) * (s.b[0] - s.a[0]) + (this.p[1] - s.a[1]) * (s.b[1] - s.a[1])) / (l0 * l0);
       if (toEnd < 0.15 || (t0 >= 1 && toEnd < 0.6)) { // erreicht oder schon vorbei (kurze Bogenstücke)
@@ -2482,10 +2544,11 @@ body.sim #top{padding-top:6px}
         }
         return [0, 0];
       }
-      // Pure Pursuit: Zielpunkt 0,6 m voraus auf der Strecke
+      // Pure Pursuit: Zielpunkt „Vorausschau“ voraus auf der Strecke, Bogen dorthin (wie server/robot.py)
       const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], len = Math.hypot(dx, dy) || 1;
       const t = Math.max(0, Math.min(1, ((this.p[0] - s.a[0]) * dx + (this.p[1] - s.a[1]) * dy) / (len * len)));
-      const cfg = this.mode === 'abline' && this.ab ? this.ab.cfg : null, la = cfg ? cfg.look : 0.6;
+      const cfg = this.mode === 'abline' && this.ab ? this.ab.cfg : null;
+      const la = cfg ? cfg.look : this.steer.look, gain = cfg ? cfg.gain : this.steer.gain;
       const look = Math.min(1, t + la / len);
       const tgt = toEnd < la ? s.b : [s.a[0] + dx * look, s.a[1] + dy * look];
       // back = rückwärts fahren (Heck voraus, ohne Wenden): so rollt die Trommel den Schlauch auf
@@ -2493,7 +2556,9 @@ body.sim #top{padding-top:6px}
       const err = wrap(Math.atan2(tgt[1] - this.p[1], tgt[0] - this.p[0]) - facing);
       const vmax = s.v != null ? s.v : s.spray && !s.transit ? this.laneSpeeds[s.lane] : 0.5;
       if (Math.abs(err) > 0.6) return [0, Math.sign(err) * 1.0]; // auf der Stelle drehen
-      return [(s.back ? -1 : 1) * vmax * Math.min(1, toEnd / 0.4 + 0.3), err * (cfg ? cfg.gain : 2.5)];
+      const v = vmax * Math.min(1, toEnd / 0.4 + 0.3);
+      const w = Math.max(-1.0, Math.min(1.0, gain * 2 * v * Math.sin(err) / la));
+      return [(s.back ? -1 : 1) * v, w];
     }
 
     valveOpen() {
@@ -2541,6 +2606,7 @@ body.sim #top{padding-top:6px}
         paused_from: this.pausedFrom,
         pos: { lat: ll[0], lng: ll[1], heading: (90 - this.th * 180 / Math.PI + 360) % 360 },
         speed: Math.abs(this.v),
+        dir: this.v > 0.02 ? 1 : this.v < -0.02 ? -1 : 0,
         battery: { pct: Math.round(this.batt), volt: +(30 + 12 * this.batt / 100).toFixed(1) },
         rtk: this.rtk,
         sats: this.rtk === 'fixed' ? 24 : this.rtk === 'float' ? 17 : 6,
@@ -3045,16 +3111,74 @@ function chip(id, text, cls) {
   el.className = 'chip ' + (cls || '');
 }
 
+
+// ---------- Kamerabild (ESP32-CAM vorn/hinten) ----------
+// Das Bild kommt direkt von der Kamera in den Browser, der Pi leitet nichts weiter.
+const cam = {
+  list: {}, on: localStorage.getItem('cam_on') === '1', sel: localStorage.getItem('cam_sel') || 'auto',
+  big: localStorage.getItem('cam_big') === '1', last: 'front', shown: '', retry: 0,
+};
+function camSetup(cfg) {
+  cam.list = (cfg && cfg.cameras) || {};
+  const any = Object.keys(cam.list).length > 0;
+  $('#cambtn').hidden = !any;
+  if (!cam.list[cam.sel] && cam.sel !== 'auto') cam.sel = 'auto';
+  document.querySelectorAll('#cam-sel button').forEach(b => { b.hidden = b.dataset.c !== 'auto' && !cam.list[b.dataset.c]; });
+  $('#cam-sel').hidden = Object.keys(cam.list).length < 2;
+  camUpdate();
+}
+function camWhich() {
+  if (cam.sel !== 'auto') return cam.sel;
+  const d = state ? state.dir : 0;
+  if (d < 0 && cam.list.rear) cam.last = 'rear';
+  else if (d > 0 && cam.list.front) cam.last = 'front';
+  if (!cam.list[cam.last]) cam.last = cam.list.front ? 'front' : 'rear';
+  return cam.last;
+}
+function camUpdate() {
+  const box = $('#cam'), img = $('#cam-img');
+  const want = cam.on && !document.hidden ? camWhich() : '';
+  const url = want && cam.list[want] ? cam.list[want].stream : '';
+  $('#cambtn').setAttribute('aria-pressed', String(cam.on));
+  box.hidden = !url;
+  box.classList.toggle('big', cam.big);
+  document.querySelectorAll('#cam-sel button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === cam.sel)));
+  if (url === cam.shown) return;
+  cam.shown = url; cam.label = want === 'rear' ? 'Hinten' : 'Vorn';
+  clearTimeout(cam.retry);
+  img.removeAttribute('src');   // alten Stream schließen, die Kamera hat nur wenige Verbindungen
+  if (url) { $('#cam-msg').textContent = cam.label + ' · verbinde …'; img.src = url; }
+}
+$('#cam-img').addEventListener('load', () => {
+  $('#cam-msg').textContent = cam.label;
+});
+$('#cam-img').addEventListener('error', () => {
+  if (!cam.shown) return;
+  $('#cam-msg').textContent = cam.label + ' · nicht erreichbar, neuer Versuch …';
+  const url = cam.shown;
+  clearTimeout(cam.retry);
+  cam.retry = setTimeout(() => { if (cam.shown === url) { $('#cam-img').src = url + '?t=' + Date.now(); } }, 3000);
+});
+$('#cambtn').addEventListener('click', () => { cam.on = !cam.on; localStorage.setItem('cam_on', cam.on ? '1' : '0'); camUpdate(); });
+$('#cam-big').addEventListener('click', () => { cam.big = !cam.big; localStorage.setItem('cam_big', cam.big ? '1' : '0'); camUpdate(); });
+$('#cam-sel').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  cam.sel = b.dataset.c; localStorage.setItem('cam_sel', cam.sel); camUpdate();
+});
+document.addEventListener('visibilitychange', camUpdate);
+
 function onState(s) {
   const prev = state;
   state = s;
+  camUpdate();
   const ll = [s.pos.lat, s.pos.lng];
 
   chip('#c-mode', MODE[s.mode] || s.mode, s.mode === 'estop' || s.mode === 'error' ? 'bad' : s.mode === 'running' ? 'ok' : '');
   if (s.battery) chip('#c-batt', s.battery.pct + ' %', s.battery.pct < 20 ? 'bad' : s.battery.pct < 35 ? 'warn' : '');
   else chip('#c-batt', '–', '');
   chip('#c-rtk', s.rtk === 'fixed' ? 'Fix' : s.rtk === 'float' ? 'Float' : 'kein', s.rtk === 'fixed' ? 'ok' : s.rtk === 'float' ? 'warn' : 'bad');
-  chip('#c-hose', fmt(s.hose.out) + ' m', s.hose.tension > 0.7 ? 'bad' : s.hose.out > s.hose.max * 0.85 ? 'warn' : '');
+  if (s.hose.off) chip('#c-hose', 'aus (Test)', 'warn');
+  else chip('#c-hose', fmt(s.hose.out) + ' m', s.hose.tension > 0.7 ? 'bad' : s.hose.out > s.hose.max * 0.85 ? 'warn' : '');
   chip('#c-valve', s.valve ? 'offen' : 'zu', s.valve ? 'water' : '');
 
   // Roboter
@@ -3113,6 +3237,9 @@ bStart.onclick = () => {
   call('POST', '/api/cmd', { cmd });
 };
 bHome.onclick = () => call('POST', '/api/cmd', { cmd: 'home' });
+$('#b-hose-reset').onclick = () => {
+  if (confirm('Schlauch zurücksetzen? Die App nimmt dann an, dass er ganz aufgerollt ist.')) call('POST', '/api/cmd', { cmd: 'hose_reset' });
+};
 $('#b-estop').addEventListener('pointerdown', e => { e.preventDefault(); call('POST', '/api/cmd', { cmd: 'estop' }); });
 $('#b-estop').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') call('POST', '/api/cmd', { cmd: 'estop' }); });
 
@@ -3308,6 +3435,7 @@ function renderSettings() {
   $('#s-hose').value = mapData.settings.hose;
   $('#s-throw').value = mapData.settings.throw;
   $('#s-hradius').value = mapData.settings.hose_radius;
+  $('#s-nohose').checked = !!mapData.settings.no_hose;
   spray.setRadius(+mapData.settings.throw || 1.8);
   try { updateDirty(); } catch (_) { /* Seite noch nicht fertig geladen */ }
   const need = mapData.hose_needed || 0, by = mapData.hose_by_pattern || {}, pat = mapData.settings.pattern;
@@ -3329,6 +3457,13 @@ $('#s-pattern').onclick = e => {
   const b = e.target.closest('button'); if (!b || !mapData || b.dataset.p === mapData.settings.pattern) return;
   if (state && ['running', 'returning', 'paused'].includes(state.mode)) return toast('Erst die laufende Mission beenden.');
   call('PUT', '/api/settings', { pattern: b.dataset.p }).then(m => toast(`Fahrmuster: ${b.firstChild.textContent}, ${m.hose_needed} m Schlauch.`));
+};
+$('#nohose-row').hidden = SIM;   // nur am echten Roboter
+$('#s-nohose').onchange = e => {
+  const on = e.target.checked;
+  call('PUT', '/api/settings', { no_hose: on })
+    .then(m => { drawMap(m); toast(on ? 'Testbetrieb ohne Schlauch ist an.' : 'Testbetrieb ohne Schlauch ist aus, Schlauch gilt als aufgerollt.'); })
+    .catch(() => { e.target.checked = !on; });
 };
 // ---------- Ein Speichern-Knopf für die ganze Parameter-Seite ----------
 const SET_FIELDS = { spacing: '#s-spacing', margin: '#s-margin', hose: '#s-hose', throw: '#s-throw', hose_radius: '#s-hradius' };
@@ -3762,8 +3897,8 @@ function renderSystem() {
       <summary><span class="dot" title="${esc(STATE_TXT[x.state] || x.state)}"></span><span class="cn">${esc(x.name)}</span><span class="cs">${esc(x.summary)}</span></summary>
       <dl class="kv">${x.details.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       ${tests ? `<div class="btnrow">${tests}</div>` : ''}
-      ${ask ? `<div class="ask"><p><b>Bitte bestätigen:</b> ${esc(ask.confirm)}</p><div class="btnrow"><button class="btn small warnbtn" data-go="${esc(ask.id)}">Ja, Test starten</button><button class="btn small" data-no="1">Abbrechen</button></div></div>` : ''}
-      ${sysBusy && x.tests.some(t => t.id === sysBusy) ? `<p class="testrun">Test läuft …${x.tests.find(t => t.id === sysBusy).danger ? ' <button class="btn small stop" data-stop="1">Test abbrechen</button>' : ''}</p>` : ''}
+      ${ask ? `<div class="ask"><p><b>Bitte bestätigen:</b> ${esc(ask.confirm)}</p><div class="btnrow"><button class="btn small warnbtn" data-go="${esc(ask.id)}">${esc(ask.go || 'Ja, Test starten')}</button><button class="btn small" data-no="1">Abbrechen</button></div></div>` : ''}
+      ${sysBusy && x.tests.some(t => t.id === sysBusy) ? `<p class="testrun">${esc(x.tests.find(t => t.id === sysBusy).busy || 'Test läuft …')}${x.tests.find(t => t.id === sysBusy).danger ? ' <button class="btn small stop" data-stop="1">Test abbrechen</button>' : ''}</p>` : ''}
       ${res.map(r => `<p class="testres ${r.ok ? 'ok' : 'bad'}">${r.ok ? '✓' : '✗'} ${esc(r.msg)}${(r.details || []).map(([k, v]) => `<br><small>${esc(k)}: ${esc(v)}</small>`).join('')}</p>`).join('')}
     </details></li>`;
   }).join('');
@@ -3865,6 +4000,7 @@ function drawAb() {
   if (abData && abData.track && abData.track.length) abTrack = L.polyline(abData.track, { color: '#ff8a00', weight: 2, interactive: false }).addTo(abLayer);
 }
 function renderAb() {
+  abHistAdd(abData); renderAbHist();
   const f = ll => ll ? `${ll[0].toFixed(7)}, ${ll[1].toFixed(7)}` : 'nicht gesetzt';
   $('#ab-a').textContent = abPick === 'a' ? 'auf die Karte tippen …' : f(abPts.a);
   $('#ab-b').textContent = abPick === 'b' ? 'auf die Karte tippen …' : f(abPts.b);
@@ -3910,6 +4046,47 @@ $('#ab-start').onclick = async () => {
   try { abData = await call('POST', '/api/ab', body); abTrack = null; drawAb(); renderAb(); } catch (_) { /* Meldung kam */ }
 };
 $('#ab-stop').onclick = () => call('POST', '/api/cmd', { cmd: 'stop' }).catch(() => {});
+
+// Vergleich der AB-Läufe (je Gerät) und Übernahme in den Normalbetrieb
+function abHist() { try { return JSON.parse(localStorage.getItem('ab_hist')) || []; } catch (_) { return []; } }
+function abHistAdd(d) {
+  if (!d || d.active || d.end !== 'fertig' || !d.cfg || !d.passes || !d.passes.length) return;
+  const key = JSON.stringify([d.cfg, d.passes.map(p => p.max_cm)]);
+  const h = abHist();
+  if (h.some(r => r.key === key)) return;
+  const rms = d.passes.filter(p => p.rms_cm != null);
+  h.unshift({ key, t: Date.now(), look: d.cfg.look, gain: d.cfg.gain, v: d.cfg.v,
+    rms: rms.length ? rms.reduce((a, p) => a + p.rms_cm, 0) / rms.length : null,
+    max: Math.max(...d.passes.map(p => p.max_cm)) });
+  localStorage.setItem('ab_hist', JSON.stringify(h.slice(0, 30)));
+}
+function renderAbHist() {
+  const h = abHist();
+  const best = Math.min(...h.filter(r => r.rms != null).map(r => r.rms));
+  $('#ab-hist tbody').innerHTML = h.map((r, i) => `<tr${r.rms === best ? ' class="best"' : ''}><td>${new Date(r.t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td>`
+    + `<td>${fmt(r.look, 1)} m</td><td>${fmt(r.gain, 1)}</td><td>${fmt(r.v, 2)}</td><td>${r.rms == null ? '–' : fmt(r.rms, 1)}</td><td>${fmt(r.max, 0)}</td>`
+    + `<td><button class="btn small" data-use="${i}" title="Vorausschau und Verstärkung für den Normalbetrieb übernehmen">Übernehmen</button></td></tr>`).join('')
+    || '<tr><td colspan="7" class="small">Noch keine Läufe.</td></tr>';
+}
+$('#ab-hist').addEventListener('click', async e => {
+  const b = e.target.closest('[data-use]'); if (!b) return;
+  const r = abHist()[+b.dataset.use]; if (!r) return;
+  if (!confirm(`Vorausschau ${fmt(r.look, 1)} m und Lenkverstärkung ${fmt(r.gain, 1)} für den Normalbetrieb übernehmen?`)) return;
+  try {
+    prmData = await call('PUT', '/api/params', { STEER_LOOKAHEAD: String(r.look), STEER_GAIN: String(r.gain) });
+    try { renderParams(); } catch (_) { /* Parameter-Seite noch nicht geladen */ }
+    abDefaults(); toast('Für den Normalbetrieb übernommen, wirkt sofort.');
+  } catch (_) { /* Meldung kam */ }
+});
+$('#ab-hist-clear').onclick = () => { if (confirm('Liste der Läufe leeren?')) { localStorage.removeItem('ab_hist'); renderAbHist(); } };
+async function abDefaults() {
+  try {
+    const d = await api.req('GET', '/api/params');
+    const val = k => d.steer ? String(d.steer[k === 'STEER_GAIN' ? 'gain' : 'look']) : (d.items.find(i => i.key === k) || {}).value;
+    if (val('STEER_LOOKAHEAD')) $('#ab-look').value = val('STEER_LOOKAHEAD');
+    if (val('STEER_GAIN')) $('#ab-gain').value = val('STEER_GAIN');
+  } catch (_) { /* ohne Parameter bleiben die Vorgaben */ }
+}
 
 // ---------- Software-Update (Knopf startet deploy/update.sh auf dem Pi) ----------
 let upd = null, updPoll = null, updFrom = null;
@@ -3995,6 +4172,8 @@ async function addBaseMap(t) {
 async function init() {
   try {
     config = await api.req('GET', '/api/config');
+    camSetup(config);
+    abDefaults();
     renderVirt();
     // Online-Karte im Hintergrund, leicht durchsichtig (Standard 70 % Deckkraft)
     if (config.tiles) addBaseMap(config.tiles);
