@@ -792,7 +792,7 @@ p{margin:0 0 6px}
 .form2{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
 .form2 label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
 .form2 label span{display:flex;align-items:center;gap:6px;color:var(--ink);font-size:15px}
-input[type=number],input[type=time]{font:inherit;font-size:16px;min-height:42px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+input[type=number],input[type=time],.form2 select{font:inherit;font-size:16px;min-height:42px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
 .form2 label span input{width:6em}
 
 .switch{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
@@ -1015,6 +1015,7 @@ body.sim #top{padding-top:6px}
 #panelsim .pb:active{background:#b9b2a0}
 #panelsim :focus-visible{outline:3px solid #1f5fa8;outline-offset:2px}
 @media (min-width:1000px) and (min-height:600px){#panelsim{left:20px;bottom:20px;transform:none}}
+.abres.noloop .lc{display:none}
 </style>
 </head>
 <body>
@@ -1205,7 +1206,7 @@ body.sim #top{padding-top:6px}
         </div>
       </section>
       <section class="panel" id="p-ab" hidden>
-        <h2>AB-Linie <span class="small">Entwicklermodus</span></h2>
+        <h2>AB-Linie und Kurven <span class="small">Entwicklermodus</span></h2>
         <p class="small" id="ab-mode"></p>
         <div class="abpts">
           <div><b class="abtag a">A</b> <span id="ab-a">nicht gesetzt</span>
@@ -1214,15 +1215,24 @@ body.sim #top{padding-top:6px}
             <span class="btnrow"><button class="btn small" data-set="b" data-how="robot">Roboter</button><button class="btn small" data-set="b" data-how="map">Karte</button></span></div>
         </div>
         <p class="small" id="ab-len"></p>
+        <div class="seg" id="ab-shape" role="group" aria-label="Testform"><button data-v="line" aria-pressed="true">Gerade A↔B</button><button data-v="loop" aria-pressed="false">Rundkurs mit Kurven</button></div>
+        <div class="form2" id="ab-loopbox" hidden>
+          <label>Kurvenradius <span><input id="ab-r" type="number" step="0.1" min="0.8" max="6" value="1.5" inputmode="decimal"> m</span></label>
+          <label>Kurven <span><select id="ab-side"><option value="1">links herum</option><option value="-1">rechts herum</option></select></span></label>
+          <label>Vorausschau in Kurven <span><input id="ab-lookc" type="number" step="0.1" min="0.2" max="3" value="0.6" inputmode="decimal"> m</span></label>
+        </div>
+        <p class="small" id="ab-loophint" hidden>Rundkurs: A→B geradeaus, Halbkreis, parallel zurück, Halbkreis zurück zu A. Die gestrichelte
+          Strecke auf der Karte zeigt, wo er fährt: Sie liegt um zwei Radien neben der Linie A–B, diesen Streifen freihalten.
+          Er hält an, wenn er mehr als 1,5 m neben die Strecke gerät oder RTK verliert. Beim Kurven-Mittel heißt + innen (abgekürzt), − außen.</p>
         <div class="form2">
           <label>Tempo <span><input id="ab-v" type="number" step="0.01" min="0.03" max="0.6" value="0.1" inputmode="decimal"> m/s</span></label>
-          <label>Durchgänge <span><input id="ab-n" type="number" step="1" min="1" max="20" value="2" inputmode="numeric"></span></label>
+          <label><span id="ab-nlabel">Durchgänge</span> <span><input id="ab-n" type="number" step="1" min="1" max="20" value="2" inputmode="numeric"></span></label>
           <label>Vorausschau <span><input id="ab-look" type="number" step="0.1" min="0.2" max="3" value="1.0" inputmode="decimal"> m</span></label>
           <label>Lenkverstärkung <span><input id="ab-gain" type="number" step="0.1" min="0.1" max="8" value="2.5" inputmode="decimal"></span></label>
         </div>
         <p class="small">Vorgabe sind die Werte aus dem Normalbetrieb (Parameter → Lenkung im Automatikbetrieb).
           Zum Abstimmen immer nur einen Wert ändern und die RMS-Werte unten vergleichen.</p>
-        <label class="switch"><input type="checkbox" id="ab-back" checked> <span>Zurück rückwärts (wie auf dem Schlauch), sonst wenden</span></label>
+        <label class="switch" id="ab-backrow"><input type="checkbox" id="ab-back" checked> <span>Zurück rückwärts (wie auf dem Schlauch), sonst wenden</span></label>
         <p class="small">Der Roboter fährt zuerst geradeaus zu A (höchstens 20 m, Weg freihalten), dann A→B, B→A … Er hält an, wenn er mehr als 1,5 m neben die Linie gerät oder RTK verliert.</p>
         <div class="btnrow">
           <button class="btn go" id="ab-start">Abfahren</button>
@@ -1231,11 +1241,12 @@ body.sim #top{padding-top:6px}
         <p class="abnow" id="ab-now" hidden></p>
         <h3>Ergebnis</h3>
         <p class="small" id="ab-end"></p>
-        <div class="tablewrap"><table class="abres" id="ab-res"><thead><tr><th>#</th><th>Richtung</th><th title="größte Querabweichung">max</th><th title="Streuung nach dem ersten Meter">RMS</th><th title="mittlere Abweichung, + = links">Mittel</th><th title="mittlerer Richtungsfehler">Richt.</th><th>Tempo</th></tr></thead><tbody></tbody></table></div>
+        <div class="tablewrap"><table class="abres" id="ab-res"><thead><tr><th>#</th><th>Richtung</th><th title="größte Querabweichung">max</th><th title="Streuung nach dem ersten Meter">RMS</th><th title="mittlere Abweichung, + = links">Mittel</th><th title="mittlerer Richtungsfehler">Richt.</th><th>Tempo</th><th class="lc" title="Streuung in den Kurven">Kurve RMS</th><th class="lc" title="mittlere Abweichung in den Kurven, + = innen">Kurve Mittel</th></tr></thead><tbody></tbody></table></div>
         <p class="small">Querabweichung in cm, + = links der Fahrrichtung. RMS, Mittel und Richtungsfehler ab 1 m nach dem Start eines Durchgangs.</p>
         <h3>Vergleich der Läufe</h3>
-        <p class="small">Jeder fertige Lauf landet hier (nur auf diesem Gerät). Kleinster RMS = ruhigste Spur.</p>
-        <div class="tablewrap"><table class="abres" id="ab-hist"><thead><tr><th>Zeit</th><th>Vorausschau</th><th>Verst.</th><th>Tempo</th><th>RMS</th><th>max</th><th></th></tr></thead><tbody></tbody></table></div>
+        <p class="small">Jeder fertige Lauf landet hier (nur auf diesem Gerät). Kleinster RMS = ruhigste Spur. „Übernehmen“ setzt
+          Vorausschau und Verstärkung, beim Rundkurs auch die Vorausschau in Kurven, für den Normalbetrieb.</p>
+        <div class="tablewrap"><table class="abres" id="ab-hist"><thead><tr><th>Zeit</th><th>Test</th><th>Vorausschau</th><th>Verst.</th><th>Tempo</th><th title="Gerade">RMS</th><th>max</th><th title="Kurven: Streuung / Mittel, + = innen">Kurve</th><th></th></tr></thead><tbody></tbody></table></div>
         <div class="btnrow"><button class="btn small" id="ab-hist-clear">Liste leeren</button></div>
       </section>
     </main>
@@ -2014,7 +2025,7 @@ body.sim #top{padding-top:6px}
       this.schedule = { enabled: true, days: [0, 1, 2, 3, 4, 5, 6], start: '22:00', lane_min: 2 };
       this.p = this.map.park.slice();
       this.th = -Math.PI / 2; // schaut nach Süden in den Garten
-      this.steer = { look: 1.0, gain: 2.5 };   // wie Parameter STEER_LOOKAHEAD / STEER_GAIN
+      this.steer = { look: 1.0, gain: 2.5, look_curve: 0.6 };   // wie STEER_LOOKAHEAD / STEER_GAIN / STEER_LOOKAHEAD_CURVE
       try { Object.assign(this.steer, JSON.parse(localStorage.getItem('sim_steer')) || {}); } catch (_) { /* Vorgabe */ }
       this.v = 0; this.w = 0;
       this.mode = 'idle'; this.pausedFrom = null;
@@ -2087,6 +2098,7 @@ body.sim #top{padding-top:6px}
       }
       if (key === 'GET /api/update') return { supported: false };
       if (key === 'GET /api/ab') return this.abOut();
+      if (key === 'POST /api/ab/preview') return this.abPreview(body || {});
       if (key === 'POST /api/ab') { const r = this.startAb(body || {}, fail); this.publish(); return r; }
       if (key === 'GET /api/system') return this.systemOut();
       if (key === 'POST /api/test/stop') { this.testStop = true; return { ok: true }; }
@@ -2108,7 +2120,8 @@ body.sim #top{padding-top:6px}
       if (key === 'GET /api/params') return { items: null, steer: { ...this.steer } };
       if (key === 'PUT /api/params') {
         const b = body || {}, f = (x, lo, hi, d) => (isFinite(+x) && x !== '' ? Math.max(lo, Math.min(hi, +x)) : d);
-        this.steer = { look: f(b.STEER_LOOKAHEAD, 0.2, 3, this.steer.look), gain: f(b.STEER_GAIN, 0.1, 8, this.steer.gain) };
+        this.steer = { look: f(b.STEER_LOOKAHEAD, 0.2, 3, this.steer.look), gain: f(b.STEER_GAIN, 0.1, 8, this.steer.gain),
+          look_curve: f(b.STEER_LOOKAHEAD_CURVE, 0.2, 3, this.steer.look_curve) };
         try { localStorage.setItem('sim_steer', JSON.stringify(this.steer)); } catch (_) { /* egal */ }
         return { items: null, steer: { ...this.steer } };
       }
@@ -2437,7 +2450,37 @@ body.sim #top{padding-top:6px}
       this.safety();
     }
 
-    // ----- AB-Linie (Entwicklerseite), wie robot.start_ab -----
+    // ----- AB-Linie und Rundkurs (Entwicklerseite), wie robot.start_ab / robot.loop_path -----
+    static loopPath(A, B, r, side, v, laps) {
+      const L = dist(A, B), ux = (B[0] - A[0]) / L, uy = (B[1] - A[1]) / L;
+      const nx = -uy * side, ny = ux * side;
+      const A2 = [A[0] + 2 * r * nx, A[1] + 2 * r * ny], B2 = [B[0] + 2 * r * nx, B[1] + 2 * r * ny];
+      const arc = (P, k) => {
+        const c = [P[0] + r * nx * k, P[1] + r * ny * k], a0 = Math.atan2(P[1] - c[1], P[0] - c[0]);
+        const n = Math.max(4, Math.ceil(Math.PI * r / 0.25)), pts = [];
+        for (let i = 0; i <= n; i++) pts.push([c[0] + r * Math.cos(a0 + side * Math.PI * i / n), c[1] + r * Math.sin(a0 + side * Math.PI * i / n)]);
+        return pts;
+      };
+      const path = [];
+      for (let lap = 0; lap < laps; lap++) {
+        const add = (a, b, part) => path.push({ a, b, part, spray: false, lane: -1, v, pass: lap });
+        add(A, B, 'straight');
+        let pts = arc(B, 1); for (let i = 0; i + 1 < pts.length; i++) add(pts[i], pts[i + 1], 'curve');
+        add(B2, A2, 'straight');
+        pts = arc(A2, -1); for (let i = 0; i + 1 < pts.length; i++) add(pts[i], pts[i + 1], 'curve');
+      }
+      path[path.length - 1].b = A;
+      return path;
+    }
+
+    abPreview(b) {
+      const A = this.frame.toXY(b.a), B = this.frame.toXY(b.b);
+      if (b.shape !== 'loop' || dist(A, B) < 1) return { pts: [b.a, b.b] };
+      const r = Math.max(0.8, Math.min(6, +b.radius || 1.5));
+      const path = RobotSim.loopPath(A, B, r, +b.side < 0 ? -1 : 1, 0.1, 1);
+      return { pts: path.map(s => this.frame.toLL(s.a)).concat([b.a]) };
+    }
+
     startAb(b, fail) {
       if (this.mode !== 'idle') fail(409, 'Nur wenn der Roboter bereit ist und steht.');
       if (this.rtk !== 'fixed') fail(409, 'Kein RTK-Fix.');
@@ -2452,19 +2495,26 @@ body.sim #top{padding-top:6px}
       const passes = Math.max(1, Math.min(20, Math.round(num(b.passes, 2))));
       const look = Math.max(0.2, Math.min(3, num(b.look, this.steer.look)));
       const gain = Math.max(0.1, Math.min(8, num(b.gain, this.steer.gain)));
-      const back = b.back !== false;
+      const loop = b.shape === 'loop';
+      const back = b.back !== false && !loop;
+      const radius = Math.max(0.8, Math.min(6, num(b.radius, 1.5))), side = +b.side < 0 ? -1 : 1;
+      const lookC = Math.max(0.2, Math.min(3, num(b.look_curve, this.steer.look_curve)));
+      const laps = Math.min(passes, 10);
       const path = [];
       if (dA > 0.2) path.push({ a: this.p.slice(), b: A, spray: false, lane: -1, v: Math.min(v, 0.3), approach: true });
-      for (let i = 0; i < passes; i++) {
+      if (loop) path.push(...RobotSim.loopPath(A, B, radius, side, v, laps));
+      else for (let i = 0; i < passes; i++) {
         const fwd = i % 2 === 0;
-        const seg = { a: fwd ? A : B, b: fwd ? B : A, spray: false, lane: -1, v, pass: i };
+        const seg = { a: fwd ? A : B, b: fwd ? B : A, spray: false, lane: -1, v, pass: i, part: 'straight' };
         if (!fwd && back) seg.back = true;
         path.push(seg);
       }
-      this.ab = { cfg: { a: b.a, b: b.b, v, passes, back, look, gain, len: +L.toFixed(2) },
-        active: true, passes: [], cur: null, track: [], xte: 0, end: null };
+      const cfg = { a: b.a, b: b.b, v, passes: loop ? laps : passes, back, look, gain, len: +L.toFixed(2), shape: loop ? 'loop' : 'line' };
+      if (loop) Object.assign(cfg, { radius, side, look_curve: lookC });
+      this.ab = { cfg, active: true, passes: [], cur: null, track: [], xte: 0, end: null };
       this.path = path; this.seg = 0; this.mode = 'abline';
-      this.log('info', `AB-Test gestartet: ${L.toFixed(1)} m, ${passes}× mit ${v.toFixed(2)} m/s` + (back && passes > 1 ? ', zurück rückwärts.' : '.'));
+      this.log('info', loop ? `Kurventest gestartet: Rundkurs ${L.toFixed(1)} m, Radius ${radius.toFixed(1)} m ${side > 0 ? 'links' : 'rechts'} herum, ${laps} Runde(n).`
+        : `AB-Test gestartet: ${L.toFixed(1)} m, ${passes}× mit ${v.toFixed(2)} m/s` + (back && passes > 1 ? ', zurück rückwärts.' : '.'));
       return this.abOut();
     }
 
@@ -2484,7 +2534,9 @@ body.sim #top{padding-top:6px}
       this.ab.passes.push({ i: c.i + 1, dir: c.dir, back: c.back, max_cm: r1(c.max * 100),
         rms_cm: ns ? r1(Math.sqrt(c.sq / ns) * 100) : null, mean_cm: ns ? r1(c.sum / ns * 100) : null,
         head_deg: ns ? r1(c.head / ns) : null, end_cm: r1(c.last * 100), time_s: r1(c.time),
-        v: c.time ? Math.round(c.dist / c.time * 100) / 100 : 0 });
+        v: c.time ? Math.round(c.dist / c.time * 100) / 100 : 0,
+        curve_rms_cm: c.cn ? r1(Math.sqrt(c.csq / c.cn) * 100) : null, curve_max_cm: c.cn ? r1(c.cmax * 100) : null,
+        curve_in_cm: c.cn ? r1((this.ab.cfg.side || 1) * c.csum / c.cn * 100) : null });
       this.ab.cur = null;
     }
 
@@ -2496,16 +2548,28 @@ body.sim #top{padding-top:6px}
       if (s.pass == null) return;
       if (!ab.cur || ab.cur.i !== s.pass) {
         this.abClosePass();
-        ab.cur = { i: s.pass, dir: s.pass % 2 === 0 ? 'A→B' : 'B→A', back: !!s.back, n: 0, ns: 0, max: 0, sq: 0, sum: 0, head: 0, time: 0, dist: 0, last: 0, prev: p };
+        const loop = ab.cfg.shape === 'loop';
+        ab.cur = { i: s.pass, dir: loop ? `Runde ${s.pass + 1}` : s.pass % 2 === 0 ? 'A→B' : 'B→A', back: !!s.back, n: 0, ns: 0, max: 0, sq: 0, sum: 0, head: 0, time: 0, dist: 0, last: 0, prev: p,
+          cn: 0, csq: 0, csum: 0, cmax: 0 };
       }
-      const L = dist(s.a, s.b) || 1, ux = (s.b[0] - s.a[0]) / L, uy = (s.b[1] - s.a[1]) / L;
-      const along = (p[0] - s.a[0]) * ux + (p[1] - s.a[1]) * uy;
-      const xte = -((p[0] - s.a[0]) * uy - (p[1] - s.a[1]) * ux);
+      // Abstand zur nächstgelegenen Stelle der Strecke (aktuelles Stück und Nachbarn), links positiv
+      let best = null;
+      for (let j = Math.max(0, this.seg - 3); j < Math.min(this.path.length, this.seg + 4); j++) {
+        const q = this.path[j];
+        if (q.pass == null) continue;
+        const L = dist(q.a, q.b) || 1, ux = (q.b[0] - q.a[0]) / L, uy = (q.b[1] - q.a[1]) / L;
+        const along = (p[0] - q.a[0]) * ux + (p[1] - q.a[1]) * uy, x = -((p[0] - q.a[0]) * uy - (p[1] - q.a[1]) * ux);
+        const cl = Math.max(0, Math.min(L, along)), d = Math.hypot(p[0] - q.a[0] - ux * cl, p[1] - q.a[1] - uy * cl);
+        if (!best || d < best.d - 1e-9 || (j === this.seg && d <= best.d + 1e-9))
+          best = { d, xte: along >= 0 && along <= L ? x : Math.sign(x || 1) * d, q, along, L, ux, uy };
+      }
+      const { xte, q, along, L, ux, uy } = best;
       ab.xte = xte;
       const c = ab.cur;
       c.n++; c.time += dt; c.dist += dist(c.prev, p); c.prev = p; c.last = xte; c.max = Math.max(c.max, Math.abs(xte));
-      if (along >= AB_SETTLE && along <= L) {
-        const facing = this.th + (s.back ? Math.PI : 0);
+      if (q.part === 'curve') { c.cn++; c.csq += xte * xte; c.csum += xte; c.cmax = Math.max(c.cmax, Math.abs(xte)); }
+      else if (along >= AB_SETTLE && along <= L) {
+        const facing = this.th + (q.back ? Math.PI : 0);
         c.ns++; c.sq += xte * xte; c.sum += xte;
         c.head += Math.abs(wrap(facing - Math.atan2(uy, ux)) * 180 / Math.PI);
       }
@@ -2525,6 +2589,34 @@ body.sim #top{padding-top:6px}
       this.hoseOut = dist(this.trail[0], this.p); this.hoseGrowing = false; this.hoseStuck = false; this.tension = 0.1;
     }
 
+    continues(i) {
+      const s = this.path[i], n = this.path[i + 1];
+      if (!s || !n || !!s.back !== !!n.back || dist(s.b, n.a) > 0.05) return false;
+      const h1 = Math.atan2(s.b[1] - s.a[1], s.b[0] - s.a[0]), h2 = Math.atan2(n.b[1] - n.a[1], n.b[0] - n.a[0]);
+      return Math.abs(wrap(h2 - h1)) < 0.25;
+    }
+
+    // Zielpunkt la voraus entlang der Bahn, auch über Bogenstücke: [Ziel, Abbiegewinkel, Weg bis Ecke/Ende]
+    lookAhead(la) {
+      let i = this.seg, { a, b } = this.path[i];
+      const ln = dist(a, b) || 1e-6, p = this.p;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (ln * ln)));
+      const h0 = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      let left = la, cur = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], rest = ln * (1 - t);
+      let tgt = b, bend = 0, run = rest, found = false;
+      for (;;) {
+        const hb = Math.abs(wrap(Math.atan2(b[1] - a[1], b[0] - a[0]) - h0));
+        if (!found && rest >= left) {
+          const f = left / (dist(cur, b) || 1e-6);
+          tgt = [cur[0] + (b[0] - cur[0]) * f, cur[1] + (b[1] - cur[1]) * f]; bend = hb; found = true;
+        }
+        if (!found) { left -= rest; tgt = b; bend = hb; }
+        if (!this.continues(i) || run > 3) break;
+        i++; ({ a, b } = this.path[i]); cur = a; rest = dist(a, b); run += rest;
+      }
+      return [tgt, bend, run];
+    }
+
     follow() {
       const s = this.path[this.seg];
       if (!s) return [0, 0];
@@ -2535,7 +2627,7 @@ body.sim #top{padding-top:6px}
       }
       const toEnd = dist(this.p, s.b);
       const l0 = dist(s.a, s.b) || 1, t0 = ((this.p[0] - s.a[0]) * (s.b[0] - s.a[0]) + (this.p[1] - s.a[1]) * (s.b[1] - s.a[1])) / (l0 * l0);
-      if (toEnd < 0.15 || (t0 >= 1 && toEnd < 0.6)) { // erreicht oder schon vorbei (kurze Bogenstücke)
+      if (toEnd < 0.15 || (t0 >= 1 && (toEnd < 0.6 || this.continues(this.seg)))) { // erreicht oder vorbei
         this.seg++;
         if (this.seg >= this.path.length) {
           if (this.mode === 'abline') this.finishAb();
@@ -2545,18 +2637,17 @@ body.sim #top{padding-top:6px}
         return [0, 0];
       }
       // Pure Pursuit: Zielpunkt „Vorausschau“ voraus auf der Strecke, Bogen dorthin (wie server/robot.py)
-      const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], len = Math.hypot(dx, dy) || 1;
-      const t = Math.max(0, Math.min(1, ((this.p[0] - s.a[0]) * dx + (this.p[1] - s.a[1]) * dy) / (len * len)));
       const cfg = this.mode === 'abline' && this.ab ? this.ab.cfg : null;
-      const la = cfg ? cfg.look : this.steer.look, gain = cfg ? cfg.gain : this.steer.gain;
-      const look = Math.min(1, t + la / len);
-      const tgt = toEnd < la ? s.b : [s.a[0] + dx * look, s.a[1] + dy * look];
+      let la = cfg ? cfg.look : this.steer.look;
+      const gain = cfg ? cfg.gain : this.steer.gain, laC = cfg && cfg.look_curve ? cfg.look_curve : this.steer.look_curve;
+      let [tgt, bend, run] = this.lookAhead(la);
+      if (bend > 0.2 && laC < la) { la = laC; [tgt, , run] = this.lookAhead(la); }   // in Kurven kürzer vorausschauen
       // back = rückwärts fahren (Heck voraus, ohne Wenden): so rollt die Trommel den Schlauch auf
       const facing = s.back ? this.th + Math.PI : this.th;
       const err = wrap(Math.atan2(tgt[1] - this.p[1], tgt[0] - this.p[0]) - facing);
       const vmax = s.v != null ? s.v : s.spray && !s.transit ? this.laneSpeeds[s.lane] : 0.5;
       if (Math.abs(err) > 0.6) return [0, Math.sign(err) * 1.0]; // auf der Stelle drehen
-      const v = vmax * Math.min(1, toEnd / 0.4 + 0.3);
+      const v = vmax * Math.min(1, run / 0.4 + 0.3);
       const w = Math.max(-1.0, Math.min(1.0, gain * 2 * v * Math.sin(err) / la));
       return [(s.back ? -1 : 1) * v, w];
     }
@@ -3989,13 +4080,40 @@ function abSetPoint(k, ll) {
   $('#map').classList.remove('picking');
   abPts[k] = ll;
   localStorage.setItem('abpts', JSON.stringify(abPts));
-  renderAb(); drawAb();
+  renderAb(); drawAb(); abPreview();
 }
+const abShape = () => ($('#ab-shape [aria-pressed=true]') || { dataset: {} }).dataset.v || 'line';
+const abLoopOpts = () => ({ shape: abShape(), radius: num($('#ab-r').value), side: +$('#ab-side').value });
+let abPrev = null, abPrevKey = '';
+async function abPreview() {
+  const { a, b } = abPts;
+  const key = JSON.stringify([a, b, abLoopOpts()]);
+  if (key === abPrevKey) return;
+  abPrevKey = key;
+  abPrev = null;
+  if (a && b && abShape() === 'loop') {
+    try { abPrev = (await api.req('POST', '/api/ab/preview', { a, b, ...abLoopOpts() })).pts; } catch (_) { abPrev = null; }
+  }
+  drawAb();
+}
+function syncAbShape() {
+  const loop = abShape() === 'loop';
+  $('#ab-loopbox').hidden = !loop; $('#ab-loophint').hidden = !loop; $('#ab-backrow').hidden = loop;
+  $('#ab-nlabel').textContent = loop ? 'Runden' : 'Durchgänge';
+  abPreview();
+}
+$('#ab-shape').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]'); if (!b) return;
+  $('#ab-shape').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  syncAbShape();
+});
+['#ab-r', '#ab-side'].forEach(s => $(s).addEventListener('change', abPreview));
 function drawAb() {
   abLayer.clearLayers(); abTrack = null;
   if (!devOn()) return;
   const { a, b } = abPts;
-  if (a && b) L.polyline([a, b], { color: '#d633d6', weight: 3, dashArray: '8 6', interactive: false }).addTo(abLayer);
+  if (a && b && abShape() === 'loop' && abPrev) L.polyline(abPrev, { color: '#d633d6', weight: 3, dashArray: '8 6', interactive: false }).addTo(abLayer);
+  else if (a && b) L.polyline([a, b], { color: '#d633d6', weight: 3, dashArray: '8 6', interactive: false }).addTo(abLayer);
   for (const k of ['a', 'b']) if (abPts[k]) L.marker(abPts[k], { icon: L.divIcon({ className: 'abmk ' + k, iconSize: [24, 24], iconAnchor: [12, 12], html: k.toUpperCase() }), interactive: false }).addTo(abLayer);
   if (abData && abData.track && abData.track.length) abTrack = L.polyline(abData.track, { color: '#ff8a00', weight: 2, interactive: false }).addTo(abLayer);
 }
@@ -4012,8 +4130,11 @@ function renderAb() {
     : b === 'gps' ? 'Modus gps: Die Motoren sind aus. Zum Üben unter Fahren „Simulation an echter Position“ einschalten.'
     : b === 'hw' ? 'Modus hw: Der echte Roboter fährt! Erst aufgebockt testen, NOT-AUS griffbereit.' : '';
   const res = (abData && abData.passes) || [];
-  $('#ab-res tbody').innerHTML = res.map(p => `<tr><td>${p.i}</td><td>${p.dir}${p.back ? ' rückw.' : ''}</td><td>${fmt(p.max_cm, 0)}</td><td>${p.rms_cm == null ? '–' : fmt(p.rms_cm, 1)}</td><td>${p.mean_cm == null ? '–' : sfmt(p.mean_cm, 1)}</td><td>${p.head_deg == null ? '–' : fmt(p.head_deg, 1) + '°'}</td><td>${fmt(p.v, 2)}</td></tr>`).join('')
-    || '<tr><td colspan="7" class="small">Noch keine Fahrt.</td></tr>';
+  const loopRes = res.some(p => p.curve_rms_cm != null);
+  $('#ab-res').classList.toggle('noloop', !loopRes);
+  $('#ab-res tbody').innerHTML = res.map(p => `<tr><td>${p.i}</td><td>${p.dir}${p.back ? ' rückw.' : ''}</td><td>${fmt(p.max_cm, 0)}</td><td>${p.rms_cm == null ? '–' : fmt(p.rms_cm, 1)}</td><td>${p.mean_cm == null ? '–' : sfmt(p.mean_cm, 1)}</td><td>${p.head_deg == null ? '–' : fmt(p.head_deg, 1) + '°'}</td><td>${fmt(p.v, 2)}</td>`
+    + `<td class="lc">${p.curve_rms_cm == null ? '–' : fmt(p.curve_rms_cm, 1)}</td><td class="lc">${p.curve_in_cm == null ? '–' : sfmt(p.curve_in_cm, 1)}</td></tr>`).join('')
+    || '<tr><td colspan="9" class="small">Noch keine Fahrt.</td></tr>';
   $('#ab-end').textContent = abData && abData.end && !abData.active ? (abData.end === 'fertig' ? 'Fahrt fertig.' : 'Beendet: ' + abData.end) : '';
 }
 function renderAbLive() {
@@ -4042,7 +4163,8 @@ $('#p-ab').addEventListener('click', e => {
 });
 $('#ab-start').onclick = async () => {
   if (!abPts.a || !abPts.b) return toast('Erst A und B setzen.');
-  const body = { a: abPts.a, b: abPts.b, v: num($('#ab-v').value), passes: +$('#ab-n').value, look: num($('#ab-look').value), gain: num($('#ab-gain').value), back: $('#ab-back').checked };
+  const body = { a: abPts.a, b: abPts.b, v: num($('#ab-v').value), passes: +$('#ab-n').value, look: num($('#ab-look').value), gain: num($('#ab-gain').value), back: $('#ab-back').checked,
+    ...abLoopOpts(), look_curve: num($('#ab-lookc').value) };
   try { abData = await call('POST', '/api/ab', body); abTrack = null; drawAb(); renderAb(); } catch (_) { /* Meldung kam */ }
 };
 $('#ab-stop').onclick = () => call('POST', '/api/cmd', { cmd: 'stop' }).catch(() => {});
@@ -4054,26 +4176,32 @@ function abHistAdd(d) {
   const key = JSON.stringify([d.cfg, d.passes.map(p => p.max_cm)]);
   const h = abHist();
   if (h.some(r => r.key === key)) return;
-  const rms = d.passes.filter(p => p.rms_cm != null);
-  h.unshift({ key, t: Date.now(), look: d.cfg.look, gain: d.cfg.gain, v: d.cfg.v,
-    rms: rms.length ? rms.reduce((a, p) => a + p.rms_cm, 0) / rms.length : null,
-    max: Math.max(...d.passes.map(p => p.max_cm)) });
+  const avg = (k) => { const x = d.passes.filter(p => p[k] != null); return x.length ? x.reduce((a, p) => a + p[k], 0) / x.length : null; };
+  const loop = d.cfg.shape === 'loop';
+  h.unshift({ key, t: Date.now(), look: d.cfg.look, gain: d.cfg.gain, v: d.cfg.v, rms: avg('rms_cm'),
+    max: Math.max(...d.passes.map(p => p.max_cm)),
+    loop, r: d.cfg.radius, side: d.cfg.side, lookc: d.cfg.look_curve, crms: loop ? avg('curve_rms_cm') : null, cin: loop ? avg('curve_in_cm') : null });
   localStorage.setItem('ab_hist', JSON.stringify(h.slice(0, 30)));
 }
 function renderAbHist() {
   const h = abHist();
   const best = Math.min(...h.filter(r => r.rms != null).map(r => r.rms));
-  $('#ab-hist tbody').innerHTML = h.map((r, i) => `<tr${r.rms === best ? ' class="best"' : ''}><td>${new Date(r.t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td>`
-    + `<td>${fmt(r.look, 1)} m</td><td>${fmt(r.gain, 1)}</td><td>${fmt(r.v, 2)}</td><td>${r.rms == null ? '–' : fmt(r.rms, 1)}</td><td>${fmt(r.max, 0)}</td>`
-    + `<td><button class="btn small" data-use="${i}" title="Vorausschau und Verstärkung für den Normalbetrieb übernehmen">Übernehmen</button></td></tr>`).join('')
-    || '<tr><td colspan="7" class="small">Noch keine Läufe.</td></tr>';
+  const bestC = Math.min(...h.filter(r => r.crms != null).map(r => r.crms));
+  $('#ab-hist tbody').innerHTML = h.map((r, i) => `<tr${(r.loop ? r.crms === bestC : r.rms === best) ? ' class="best"' : ''}><td>${new Date(r.t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</td>`
+    + `<td>${r.loop ? `Rund ${fmt(r.r, 1)} m ${r.side < 0 ? 're' : 'li'}` : 'Gerade'}</td>`
+    + `<td>${fmt(r.look, 1)} m${r.loop ? ` / ${fmt(r.lookc, 1)}` : ''}</td><td>${fmt(r.gain, 1)}</td><td>${fmt(r.v, 2)}</td><td>${r.rms == null ? '–' : fmt(r.rms, 1)}</td><td>${fmt(r.max, 0)}</td>`
+    + `<td>${r.crms == null ? '–' : `${fmt(r.crms, 1)} / ${sfmt(r.cin, 1)}`}</td>`
+    + `<td><button class="btn small" data-use="${i}" title="Werte für den Normalbetrieb übernehmen">Übernehmen</button></td></tr>`).join('')
+    || '<tr><td colspan="9" class="small">Noch keine Läufe.</td></tr>';
 }
 $('#ab-hist').addEventListener('click', async e => {
   const b = e.target.closest('[data-use]'); if (!b) return;
   const r = abHist()[+b.dataset.use]; if (!r) return;
-  if (!confirm(`Vorausschau ${fmt(r.look, 1)} m und Lenkverstärkung ${fmt(r.gain, 1)} für den Normalbetrieb übernehmen?`)) return;
+  if (!confirm(`Vorausschau ${fmt(r.look, 1)} m${r.loop ? `, in Kurven ${fmt(r.lookc, 1)} m` : ''} und Lenkverstärkung ${fmt(r.gain, 1)} für den Normalbetrieb übernehmen?`)) return;
+  const put = { STEER_LOOKAHEAD: String(r.look), STEER_GAIN: String(r.gain) };
+  if (r.loop && r.lookc) put.STEER_LOOKAHEAD_CURVE = String(r.lookc);
   try {
-    prmData = await call('PUT', '/api/params', { STEER_LOOKAHEAD: String(r.look), STEER_GAIN: String(r.gain) });
+    prmData = await call('PUT', '/api/params', put);
     try { renderParams(); } catch (_) { /* Parameter-Seite noch nicht geladen */ }
     abDefaults(); toast('Für den Normalbetrieb übernommen, wirkt sofort.');
   } catch (_) { /* Meldung kam */ }
@@ -4082,8 +4210,10 @@ $('#ab-hist-clear').onclick = () => { if (confirm('Liste der Läufe leeren?')) {
 async function abDefaults() {
   try {
     const d = await api.req('GET', '/api/params');
-    const val = k => d.steer ? String(d.steer[k === 'STEER_GAIN' ? 'gain' : 'look']) : (d.items.find(i => i.key === k) || {}).value;
+    const sk = { STEER_GAIN: 'gain', STEER_LOOKAHEAD: 'look', STEER_LOOKAHEAD_CURVE: 'look_curve' };
+    const val = k => d.steer ? (d.steer[sk[k]] != null ? String(d.steer[sk[k]]) : '') : (d.items.find(i => i.key === k) || {}).value;
     if (val('STEER_LOOKAHEAD')) $('#ab-look').value = val('STEER_LOOKAHEAD');
+    if (val('STEER_LOOKAHEAD_CURVE')) $('#ab-lookc').value = val('STEER_LOOKAHEAD_CURVE');
     if (val('STEER_GAIN')) $('#ab-gain').value = val('STEER_GAIN');
   } catch (_) { /* ohne Parameter bleiben die Vorgaben */ }
 }
@@ -4173,7 +4303,7 @@ async function init() {
   try {
     config = await api.req('GET', '/api/config');
     camSetup(config);
-    abDefaults();
+    abDefaults(); syncAbShape();
     renderVirt();
     // Online-Karte im Hintergrund, leicht durchsichtig (Standard 70 % Deckkraft)
     if (config.tiles) addBaseMap(config.tiles);
